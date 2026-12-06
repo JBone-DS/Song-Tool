@@ -1683,7 +1683,7 @@
       "defense": 2,
       "morale": 3
     },
-    "soloUnit": [],
+    "soloUnit": true,
     "loyalty": "stannis-baratheon"
   },
   {
@@ -3690,7 +3690,7 @@
       "defense": 6,
       "morale": 4
     },
-    "soloUnit": []
+    "soloUnit": true
   },
   {
     "id": "silenced-men",
@@ -5462,10 +5462,6 @@
     "attachesTo": {
       "type": [
         "infantry"
-      ],
-      "requiresAttachment": [
-        "thoros-of-myr-faithful-believer",
-        "thorosofmyr"
       ]
     },
     "ignoresLimits": [
@@ -7525,7 +7521,7 @@
       "defense": 6,
       "morale": 8
     },
-    "soloUnit": []
+    "soloUnit": true
   },
   {
     "id": "unsullied-pikemen",
