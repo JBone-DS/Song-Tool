@@ -1325,9 +1325,17 @@ function renderSignIn() {
       btn("Email me a link", async () => {
         const email = document.getElementById("signin-email").value.trim();
         if (!email) { ui.authMsg = "Enter your email address."; return render(); }
+        const wait = Math.ceil(((ui.signInUntil ?? 0) - Date.now()) / 1000);
+        if (wait > 0) { ui.authMsg = `A link was sent a moment ago. Please check your inbox and spam folder, or wait ${wait} seconds before asking for another.`; return render(); }
         ui.email = email; ui.authMsg = "Sending..."; render();
-        try { await cloud.signIn(email); ui.authMsg = `Check your email (${email}) and open the link in this browser.`; }
-        catch (err) { ui.authMsg = `Could not send the link: ${problem(err)}`; }
+        try { await cloud.signIn(email); ui.signInUntil = Date.now() + 60000; ui.authMsg = `Check your email (${email}) and open the link in this browser. It can take a minute to arrive, so look in your spam folder too.`; }
+        catch (err) {
+          const text = String(err?.message ?? err ?? "").toLowerCase();
+          if (err?.status === 429 || err?.code === "over_email_send_rate_limit" || /rate limit|too many|seconds/.test(text)) {
+            ui.signInUntil = Date.now() + 60000;
+            ui.authMsg = "Too many sign-in emails have been requested just now. Please wait a few minutes and try again. If you already asked for a link, check your inbox and spam folder.";
+          } else ui.authMsg = `Could not send the link: ${problem(err)}`;
+        }
         render(); })),
     ui.authMsg ? el("p", { className: "meta", textContent: ui.authMsg }) : "");
 }
