@@ -1,4 +1,4 @@
-// The list of countries people can choose on their profile, each with its continent, used by the Rankings page filters.
+// The list of countries (with England, Scotland, Wales, Northern Ireland and the Republic of Ireland listed separately) people can choose on their profile, each with its continent, used by the Rankings page filters.
 
 const CONTINENTS = ["Europe", "Asia", "Africa", "North America", "South America", "Oceania"];
 const COUNTRIES = [
@@ -20,7 +20,7 @@ const COUNTRIES = [
    ["Greece", "Europe"],
    ["Hungary", "Europe"],
    ["Iceland", "Europe"],
-   ["Ireland", "Europe"],
+   ["Republic of Ireland", "Europe"],
    ["Italy", "Europe"],
    ["Kosovo", "Europe"],
    ["Latvia", "Europe"],
@@ -46,7 +46,10 @@ const COUNTRIES = [
    ["Sweden", "Europe"],
    ["Switzerland", "Europe"],
    ["Ukraine", "Europe"],
-   ["United Kingdom", "Europe"],
+   ["England", "Europe"],
+   ["Scotland", "Europe"],
+   ["Wales", "Europe"],
+   ["Northern Ireland", "Europe"],
    ["Afghanistan", "Asia"],
    ["Armenia", "Asia"],
    ["Azerbaijan", "Asia"],
@@ -190,7 +193,10 @@ const COUNTRIES = [
    ["Solomon Islands", "Oceania"],
    ["Tonga", "Oceania"],
    ["Vanuatu", "Oceania"]];
-const COUNTRY_BY_NAME = new Map(COUNTRIES.map(([name, continent]) => [name, { name, continent }]));
+COUNTRIES.sort((a, b) => a[0].localeCompare(b[0], "en"));   // alphabetical in every drop-down
+// older profiles may still hold "United Kingdom" or "Ireland": they keep working for the Rankings filters but are no longer offered
+const LEGACY_COUNTRIES = [["United Kingdom", "Europe"], ["Ireland", "Europe"]];
+const COUNTRY_BY_NAME = new Map([...LEGACY_COUNTRIES, ...COUNTRIES].map(([name, continent]) => [name, { name, continent }]));
 // { name, continent } for a listed country, or null (the profile's Country field is a dropdown of this list)
 const countryInfo = name => COUNTRY_BY_NAME.get(name) ?? null;
 

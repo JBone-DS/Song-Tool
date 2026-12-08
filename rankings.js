@@ -7,7 +7,7 @@
 const MIN_CONTINENT_PLAYERS = 10;
 const PAGE = 50;
 const rk = { q: "", found: null, searching: false, scope: "overall", continent: "", country: "", rows: null, overall: null, loading: false, shown: PAGE, error: "" };
-const THE = new Set(["United Kingdom", "United States", "Netherlands", "Philippines", "Czechia", "United Arab Emirates", "Bahamas", "Gambia"]);
+const THE = new Set(["United Kingdom", "Republic of Ireland", "United States", "Netherlands", "Philippines", "Czechia", "United Arab Emirates", "Bahamas", "Gambia"]);
 const scopeName = id => (id === "overall" ? "overall" : data.factionsById.get(id)?.name.replace(/^House /, "") ?? id);
 const withPlace = r => ({ ...r, info: countryInfo(r.country) });
 

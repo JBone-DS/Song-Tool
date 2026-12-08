@@ -242,7 +242,7 @@ function renderProfileEdit() {
       textInput(f.firstName, "First name (required)", v => { f.firstName = v; }, 170), textInput(f.lastName, "Last name (required)", v => { f.lastName = v; }, 170), textInput(f.nickname, "Nickname (required)", v => { f.nickname = v; }, 170)),
     el("div", { className: "an-pick" },
       textInput(f.club, "Club (optional)", v => { f.club = v; }, 190), field("Country (optional)", el("select", { id: "profile-country", onchange: e => { f.country = e.target.value; } },
-        opt("", "- not set -", !f.country), ...(f.country && !countryInfo(f.country) ? [opt(f.country, `${f.country} (not in the list)`, true)] : []),
+        opt("", "- not set -", !f.country), ...(f.country && !COUNTRIES.some(([n]) => n === f.country) ? [opt(f.country, `${f.country} (please choose again)`, true)] : []),
         ...COUNTRIES.map(([n]) => opt(n, n, f.country === n))))),
     el("div", { className: "an-pick" }, btn(me ? "Save profile" : "Create profile", saveMyProfile), me ? btn("Back to my profile", () => setEditProfile(false)) : ""),
     el("p", { className: "meta", textContent: "Publicly you will appear as " + (f.nickname.trim().replace(/"/g, "") || "your nickname") + (f.firstName.trim() ? `. In match-ups: ${f.nickname.trim().replace(/"/g, "") || "nickname"} (${[f.firstName.trim(), f.lastName.trim()].filter(Boolean).join(" ")})` : "") }))];
@@ -420,7 +420,7 @@ function tournamentTable(rows, extra = () => "", extraHead = []) {
       el("td", { textContent: s.points }), el("td", { textContent: playersLabel(s) }), el("td", { textContent: regLabel(s) }), ...extra(s),
       el("td", { className: "tn-actions" }, btn("Open", () => openTournament(s.id)), ...[].concat(extra.actions?.(s) ?? [])))))));
 }
-const countryOptions = (value, anyLabel) => [opt("", anyLabel, !value), ...COUNTRIES.map(([n]) => opt(n, n, value === n))];
+const countryOptions = (value, anyLabel) => [opt("", anyLabel, !value), ...(value && !COUNTRIES.some(([n]) => n === value) ? [opt(value, `${value} (please choose again)`, true)] : []), ...COUNTRIES.map(([n]) => opt(n, n, value === n))];
 function renderDirectory() {
   const go = (key, v) => { ui[key] = v; searchDirectory(); };
   const filtered = ui.dirCountry || ui.dirFormat || ui.dirTo || ui.dirOpen || ui.dirQ || ui.dirFrom !== new Date().toISOString().slice(0, 10);
