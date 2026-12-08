@@ -1064,7 +1064,14 @@ function renderListBar() {
 // Build / Analysis links shown at the top of both pages
 function renderNav(current) {
   const link = (id, href, text) => el("a", { href, textContent: text, className: id === current ? "nav-link current" : "nav-link" });
-  return [el("nav", { className: "site-nav" }, link("profile", "tournament.html?profile=me", "My profile"), link("build", "index.html", "Building"), link("analysis", "analysis.html", "Analysis"), link("tournament", "tournament.html", "Tournaments"), link("rankings", "rankings.html", "Rankings"))];
+  const brand = el("a", { className: "brand", href: "index.html", title: "ASOIAF Tool: home" },
+    el("img", { className: "brand-emblem", src: "emblem.svg", alt: "", width: 52, height: 60 }),
+    el("span", { className: "brand-text" },
+      el("span", { className: "brand-name" }, "ASOIAF ", el("span", { className: "brand-accent", textContent: "TOOL" })),
+      el("span", { className: "brand-tag", textContent: "List builder for A Song of Ice and Fire: Tabletop Miniatures Game" })));
+  const nav = el("nav", { className: "site-nav" }, link("profile", "tournament.html?profile=me", "My profile"), link("build", "index.html", "Building"), link("analysis", "analysis.html", "Analysis"), link("tournament", "tournament.html", "Tournaments"), link("rankings", "rankings.html", "Rankings"));
+  return [el("header", { className: "site-head" }, brand, nav),
+    el("div", { className: "site-rule" }, el("span"), el("span", { className: "diamond" }), el("span"))];
 }
 
 function renderHeader() {
@@ -1074,7 +1081,7 @@ function renderHeader() {
     onclick: () => { toolsOpen = !toolsOpen; storeSet("song-tool-tools-open", toolsOpen); render(); },
   }, "List tools ", el("span", { className: "chevron", textContent: "▸" }));
   toggle.setAttribute("aria-expanded", String(toolsOpen));
-  const head = el("div", { className: "page-head" }, el("h1", { textContent: "ASOIAF List Builder" }), toggle);
+  const head = el("div", { className: "page-head" }, el("h1", { textContent: "List Builder" }), toggle);
   if (toolsOpen) head.append(renderListBar());   // opens to the right of the button
   if (toolMsg) head.append(el("span", { className: "tool-msg", textContent: toolMsg }));
   return [head];

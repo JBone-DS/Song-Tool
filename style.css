@@ -168,7 +168,7 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
   html, body { background: #fff !important; color: #000 !important; margin: 0 !important; padding: 0 !important; height: auto !important; }
-  body > h1, #app > *:not(.print-sheet) { display: none !important; }
+  body > h1, .site-footer, #app > *:not(.print-sheet) { display: none !important; }
   .print-sheet { display: block; font-family: 'Source Sans 3', Arial, sans-serif; }
   .print-sheet h1 { display: block; margin: 0 0 2mm; font-size: 20pt; color: #000; }
   .print-sub { margin: 0 0 5mm; font-size: 10pt; color: #333; }
@@ -222,6 +222,26 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
 
 /* ---- Build / Analysis navigation ---- */
 .site-nav { display: flex; gap: 6px; margin: 0 0 10px; }
+/* the site header: emblem, wordmark and the main navigation */
+.site-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding-top: 8px; }
+.site-head .site-nav { margin: 0; }
+.brand { display: flex; align-items: center; gap: 16px; color: inherit; text-decoration: none; min-width: 0; }
+.brand-emblem { flex: 0 0 auto; width: 52px; height: 60px; }
+.brand-text { display: flex; flex-direction: column; min-width: 0; }
+.brand-name { font-family: 'Marcellus SC', Georgia, 'Times New Roman', serif; font-size: 2.25rem; line-height: 1.05; letter-spacing: 0.1em; color: var(--fg); }
+.brand-accent { color: var(--accent); }
+.brand-tag { margin-top: 4px; font-size: 0.875rem; letter-spacing: 0.04em; color: var(--sub); }
+.site-rule { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; }
+.site-rule span { flex: 1; height: 1px; background: var(--edge); }
+.site-rule .diamond { flex: 0 0 9px; width: 9px; height: 9px; transform: rotate(45deg); background: var(--accent); }
+@media (max-width: 640px) {
+  .brand { gap: 12px; }
+  .brand-emblem { width: 38px; height: 44px; }
+  .brand-name { font-size: 1.6rem; }
+  .brand-tag { font-size: 0.78rem; letter-spacing: 0.02em; }
+  .site-head .site-nav { width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; padding-bottom: 2px; }
+  .site-head .nav-link { flex: 0 0 auto; white-space: nowrap; }
+}
 .nav-link { padding: 5px 14px; border: 1px solid var(--edge); border-radius: 6px; color: var(--sub); text-decoration: none; font-size: 0.9rem; }
 .nav-link:hover { color: var(--fg); }
 .nav-link.current { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
