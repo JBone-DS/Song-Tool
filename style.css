@@ -401,3 +401,9 @@ td.tn-actions { text-align: right; width: 1%; }
 .entry-list .attach-col { width: 112px; max-width: none; flex: 0 0 112px; flex-direction: row; flex-wrap: wrap; }
 .entry-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0; }
 .entry-meta-row .meta { margin: 0; }
+
+/* ---- Site footer ---- */
+.site-footer { max-width: 900px; margin: 28px auto 0; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--sub); font-size: 0.8rem; line-height: 1.5; }
+.site-footer p { margin: 0 0 6px; }
+.site-footer a { color: var(--sub); }
+.site-footer a:hover { color: var(--fg); }
