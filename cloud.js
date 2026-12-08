@@ -145,17 +145,21 @@ const cloud = {
     const ids = rows.map(r => r.id);
     const regs = ids.length ? await this._all(() => this.client.from("registrations").select("tournament_id,profile_id").eq("status", "approved").in("tournament_id", ids).order("tournament_id")) : [];
     return rows.map(r => ({
-      id: r.id, owner: r.owner, name: r.name, date: r.date ?? "", location: r.location, points: r.points, status: r.status,
+      id: r.id, owner: r.owner, name: r.name, date: r.date ?? "", location: r.location, country: r.country ?? "", city: r.city ?? "", venue: r.venue ?? "", points: r.points, status: r.status,
       registrationOpen: r.registration_open, maxPlayers: r.max_players, listsLocked: r.lists_locked, plannedRounds: r.planned_rounds, format: r.format, teamSize: r.team_size,
       players: regs.filter(g => g.tournament_id === r.id).length,
     }));
   },
-  // listed tournaments, newest first. q searches name and place.
-  async directory({ q = "", openOnly = false } = {}) {
-    let query = this.client.from("tournaments").select("*").order("date", { ascending: false, nullsFirst: false }).limit(100);
+  // listed tournaments, soonest first. q searches name, place, city and venue; country, format and the date range narrow it further.
+  async directory({ q = "", openOnly = false, country = "", format = "", from = "", to = "" } = {}) {
+    let query = this.client.from("tournaments").select("*").order("date", { ascending: true, nullsFirst: false }).limit(100);
     const s = q.replace(/[%,()*\\]/g, " ").trim();
-    if (s) query = query.or(`name.ilike.%${s}%,location.ilike.%${s}%`);
+    if (s) query = query.or(`name.ilike.%${s}%,location.ilike.%${s}%,city.ilike.%${s}%,venue.ilike.%${s}%`);
     if (openOnly) query = query.eq("registration_open", true).eq("lists_locked", false);
+    if (country) query = query.eq("country", country);
+    if (format) query = query.eq("format", format);
+    if (from) query = query.gte("date", from);
+    if (to) query = query.lte("date", to);
     return this._summaries(this._check(await query));
   },
   // tournaments I organise, and ones I have asked to join or joined

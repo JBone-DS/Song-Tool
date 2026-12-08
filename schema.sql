@@ -99,6 +99,11 @@ create table if not exists public.saved_lists (
 alter table public.tournaments add column if not exists rating_override boolean;
 alter table public.tournaments add column if not exists format text not null default 'individual';
 alter table public.tournaments add column if not exists team_size integer;
+alter table public.tournaments add column if not exists country text not null default '';   -- from the country list in countries.js; '' = not set
+alter table public.tournaments add column if not exists city    text not null default '';
+alter table public.tournaments add column if not exists venue   text not null default '';
+create index if not exists tournaments_country_idx on public.tournaments (country);
+create index if not exists tournaments_date_idx on public.tournaments (date);
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'tournaments_format_check') then
     alter table public.tournaments add constraint tournaments_format_check check (format in ('individual', 'team'));

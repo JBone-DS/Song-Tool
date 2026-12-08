@@ -427,3 +427,16 @@ td.tn-actions { text-align: right; width: 1%; }
 .site-footer p { margin: 0 0 6px; }
 .site-footer a { color: var(--sub); }
 .site-footer a:hover { color: var(--fg); }
+
+/* my tournament calendar */
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 8px 0; }
+.cal-head { text-align: center; font-size: 12px; color: var(--sub); padding: 2px 0; }
+.cal-day { min-height: 64px; background: var(--bg); border: 1px solid var(--edge); border-radius: 5px; padding: 3px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-day.blank { background: transparent; border-color: transparent; }
+.cal-day.today { border-color: var(--accent, #E6C34A); }
+.cal-n { font-size: 11px; color: var(--sub); }
+.cal-ev { font: inherit; font-size: 11px; text-align: left; border: 0; border-left: 3px solid var(--accent, #E6C34A); border-radius: 3px; padding: 1px 4px; background: var(--edge); color: var(--fg); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.cal-ev.playing, .cal-key.playing { border-left-color: #4caf7a; }
+.cal-ev.requested, .cal-key.requested { border-left-color: #9aa3ad; border-left-style: dashed; }
+.cal-key { display: inline-block; width: 4px; height: 12px; background: var(--edge); border-left: 3px solid var(--accent, #E6C34A); vertical-align: middle; margin-left: 8px; }
+@media (max-width: 640px) { .cal-day { min-height: 48px; } .cal-ev { font-size: 10px; padding: 1px 2px; } }

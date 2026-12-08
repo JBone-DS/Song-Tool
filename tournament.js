@@ -14,7 +14,7 @@ let me = null;                      // my profile once I have made one
 const people = new Map();           // profile id -> profile, for everyone seen on screen
 const ui = {
   tab: "directory", tid: null, t: null, sub: "overview", msg: "", confirm: null, email: "", authMsg: "",
-  dir: null, dirQ: "", dirOpen: false, mine: null, loading: false, profileForm: null, newTournament: false,
+  dir: null, dirQ: "", dirOpen: false, dirCountry: "", dirFormat: "", dirFrom: new Date().toISOString().slice(0, 10), dirTo: "", calMonth: "", cal: null, mine: null, loading: false, profileForm: null, newTournament: false,
   openKills: null, drawWarnings: [], stopWatching: null, renderPending: false, pasteList: "",
 };
 
@@ -261,7 +261,40 @@ function renderProfile() {
         stat(st.tournament_wins, "Tournament wins"), stat(st.podium_finishes, "Podium finishes"))
         : el("p", { className: "meta", textContent: ofSubject("Your record appears once you have played.", () => "Their record appears once they have played.") }),
       el("p", { className: "meta", textContent: "Counted from finished rounds and finished tournaments." })),
+    viewingMe() ? renderCalendar() : "",
     ...renderRatings()];
+}
+
+// ---- my tournament calendar (my profile): tournaments I run or have joined, by month ---------------------------------
+
+function renderCalendar() {
+  const m = ui.cal;
+  if (!m) return "";
+  const mine = [...m.owned.map(s => ({ ...s, role: "Organiser" })), ...m.joined.filter(s => s.myStatus !== "declined").map(s => ({ ...s, role: s.myStatus === "approved" ? "Playing" : "Requested" }))].filter(s => s.date);
+  const now = today();
+  ui.calMonth ||= now.slice(0, 7);
+  const [y, mo] = ui.calMonth.split("-").map(Number), first = new Date(Date.UTC(y, mo - 1, 1)), days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const lead = (first.getUTCDay() + 6) % 7;   // Monday first
+  const shift = n => { const d = new Date(Date.UTC(y, mo - 1 + n, 1)); ui.calMonth = d.toISOString().slice(0, 7); render(); };
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(el("div", { className: "cal-day blank" }));
+  for (let d = 1; d <= days; d++) {
+    const iso = `${ui.calMonth}-${String(d).padStart(2, "0")}`;
+    cells.push(el("div", { className: "cal-day" + (iso === now ? " today" : "") }, el("span", { className: "cal-n", textContent: d }),
+      ...mine.filter(s => s.date === iso).map(s => el("button", { type: "button", className: "cal-ev " + s.role.toLowerCase(), title: `${s.name} - ${s.role}${s.location ? ` - ${s.location}` : ""}`, textContent: s.name, onclick: () => openTournament(s.id) }))));
+  }
+  const upcoming = mine.filter(s => s.date >= now && s.status !== "finished").sort((a, b) => a.date.localeCompare(b.date));
+  return el("section", { className: "an-panel" }, el("h2", { textContent: "My tournament calendar" }),
+    el("div", { className: "an-pick" }, btn("<", () => shift(-1)), el("b", { textContent: first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) }), btn(">", () => shift(1)),
+      btn("Today", () => { ui.calMonth = now.slice(0, 7); render(); }),
+      el("span", { className: "meta" }, el("span", { className: "cal-key organiser" }), " Organising ", el("span", { className: "cal-key playing" }), " Playing ", el("span", { className: "cal-key requested" }), " Waiting for approval")),
+    el("div", { className: "cal-grid" }, ...["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(n => el("div", { className: "cal-head", textContent: n })), ...cells),
+    el("h3", { textContent: "Coming up" }),
+    upcoming.length ? el("div", { className: "table-wrap" }, el("table", { className: "an-table tn" },
+      el("thead", {}, el("tr", {}, ...["Date", "Tournament", "Location", "My place", ""].map(h => el("th", { textContent: h })))),
+      el("tbody", {}, ...upcoming.map(s => el("tr", {}, el("td", { textContent: s.date }), el("td", { textContent: s.name }), el("td", { textContent: s.location || "-" }),
+        el("td", { textContent: s.role === "Requested" ? "Waiting for approval" : s.role }), el("td", { className: "tn-actions" }, btn("Open", () => openTournament(s.id))))))))
+      : el("p", { className: "meta", textContent: "Nothing coming up. Find a tournament in the directory and it will appear here once you ask to join." }));
 }
 
 // ---- rating, faction records and game history (my profile) -------------------------------------
@@ -376,7 +409,7 @@ const playersLabel = s => `${s.maxPlayers ? `${s.players}/${s.maxPlayers}` : s.p
 
 async function searchDirectory() {
   ui.loading = true; render();
-  try { ui.dir = await cloud.directory({ q: ui.dirQ, openOnly: ui.dirOpen }); }
+  try { ui.dir = await cloud.directory({ q: ui.dirQ, openOnly: ui.dirOpen, country: ui.dirCountry, format: ui.dirFormat, from: ui.dirFrom, to: ui.dirTo }); }
   catch (err) { ui.dir = []; ui.msg = `Could not load the directory: ${problem(err)}`; }
   ui.loading = false; render();
 }
@@ -387,13 +420,22 @@ function tournamentTable(rows, extra = () => "", extraHead = []) {
       el("td", { textContent: s.points }), el("td", { textContent: playersLabel(s) }), el("td", { textContent: regLabel(s) }), ...extra(s),
       el("td", { className: "tn-actions" }, btn("Open", () => openTournament(s.id)), ...[].concat(extra.actions?.(s) ?? [])))))));
 }
+const countryOptions = (value, anyLabel) => [opt("", anyLabel, !value), ...COUNTRIES.map(([n]) => opt(n, n, value === n))];
 function renderDirectory() {
+  const go = (key, v) => { ui[key] = v; searchDirectory(); };
+  const filtered = ui.dirCountry || ui.dirFormat || ui.dirTo || ui.dirOpen || ui.dirQ || ui.dirFrom !== new Date().toISOString().slice(0, 10);
   return el("section", { className: "an-panel" }, el("h2", { textContent: "Find a tournament" }),
-    el("p", { className: "meta", textContent: "Anyone can browse and view tournaments. Sign in to ask to join one or to run your own." }),
+    el("p", { className: "meta", textContent: "Anyone can browse and view tournaments. Sign in to ask to join one or to run your own. Tournaments are shown from today onwards; change the start date to see earlier ones." }),
     el("div", { className: "an-pick" },
-      el("input", { type: "search", id: "dir-q", className: "paste", placeholder: "Search by name or place", value: ui.dirQ, style: "flex:0 1 260px", onchange: e => { ui.dirQ = e.target.value; searchDirectory(); } }),
-      field("Open for registration only", el("input", { type: "checkbox", checked: ui.dirOpen, onchange: e => { ui.dirOpen = e.target.checked; searchDirectory(); } })),
-      btn("Search", () => { ui.dirQ = document.getElementById("dir-q").value; searchDirectory(); })),
+      el("input", { type: "search", id: "dir-q", className: "paste", placeholder: "Search by name, city or venue", value: ui.dirQ, style: "flex:0 1 260px", onchange: e => go("dirQ", e.target.value) }),
+      field("Country", el("select", { onchange: e => go("dirCountry", e.target.value) }, ...countryOptions(ui.dirCountry, "Any country"))),
+      field("Format", el("select", { onchange: e => go("dirFormat", e.target.value) }, opt("", "Any", !ui.dirFormat), opt("individual", "Individual", ui.dirFormat === "individual"), opt("team", "Teams", ui.dirFormat === "team")))),
+    el("div", { className: "an-pick" },
+      field("Start date", el("input", { type: "date", value: ui.dirFrom, onchange: e => go("dirFrom", e.target.value) })),
+      field("End date", el("input", { type: "date", value: ui.dirTo, onchange: e => go("dirTo", e.target.value) })),
+      field("Open for registration only", el("input", { type: "checkbox", checked: ui.dirOpen, onchange: e => go("dirOpen", e.target.checked) })),
+      btn("Search", () => { ui.dirQ = document.getElementById("dir-q").value; searchDirectory(); }),
+      filtered ? btn("Clear filters", () => { Object.assign(ui, { dirQ: "", dirOpen: false, dirCountry: "", dirFormat: "", dirFrom: new Date().toISOString().slice(0, 10), dirTo: "" }); searchDirectory(); }) : ""),
     ui.loading && !ui.dir ? el("p", { className: "meta", textContent: "Loading..." })
       : ui.dir?.length ? tournamentTable(ui.dir) : el("p", { className: "meta", textContent: ui.dir ? "No tournaments match." : "" }));
 }
@@ -405,10 +447,10 @@ async function loadMine() {
   try { ui.mine = await cloud.mine(); } catch (err) { ui.mine = { owned: [], joined: [] }; ui.msg = `Could not load your tournaments: ${problem(err)}`; }
   ui.loading = false; render();
 }
-let tform = { name: "", date: today(), location: "", description: "", points: 40, maxPlayers: "", hideLists: false, draft: null, format: "individual", teamSize: 3 };
+let tform = { name: "", date: today(), country: "", city: "", venue: "", description: "", points: 40, maxPlayers: "", hideLists: false, draft: null, format: "individual", teamSize: 3 };
 async function createTournament(f) {
   if (!f.name.trim()) { ui.msg = "Give the tournament a name."; return render(); }
-  const t = { id: newId(), owner: myId(), name: f.name.trim(), date: f.date, location: f.location.trim(), description: f.description.trim(), points: f.points, plannedRounds: f.draft?.plannedRounds ?? 3,
+  const t = { id: newId(), owner: myId(), name: f.name.trim(), date: f.date, country: f.country, city: f.city.trim(), venue: f.venue.trim(), location: placeText({ country: f.country, city: f.city, venue: f.venue }), description: f.description.trim(), points: f.points, plannedRounds: f.draft?.plannedRounds ?? 3,
     status: "setup", registrationOpen: true, maxPlayers: f.maxPlayers ? Math.max(2, +f.maxPlayers) : null, listsLocked: false, hideListsUntilRound1: !!f.draft?.hideListsUntilRound1,
     rules: JSON.parse(JSON.stringify(f.draft?.rules ?? defaultRules())),
     format: f.format === "team" ? "team" : "individual", teamSize: f.format === "team" ? f.teamSize : null, teams: [],
@@ -425,7 +467,8 @@ function renderMine() {
   const form = ui.newTournament ? el("div", {},
     el("div", { className: "an-pick" },
       textInput(f.name, "Tournament name", v => { f.name = v; }, 240), el("input", { type: "date", value: f.date, onchange: e => { f.date = e.target.value; } }),
-      textInput(f.location, "Location", v => { f.location = v; }, 190),
+      field("Country", el("select", { onchange: e => { f.country = e.target.value; } }, ...countryOptions(f.country, "Choose country"))),
+      textInput(f.city, "City", v => { f.city = v; }, 150), textInput(f.venue, "Venue", v => { f.venue = v; }, 190),
       field("Points", el("select", { onchange: e => { f.points = +e.target.value; } }, ...data.season.gameSize.map(n => opt(n, n, f.points === n)))),
       field("Player limit", el("input", { type: "number", min: 2, value: f.maxPlayers, placeholder: "none", style: "width:70px", onchange: e => { f.maxPlayers = e.target.value; } }))),
     el("div", { className: "an-pick" },
@@ -435,6 +478,7 @@ function renderMine() {
       f.format === "team" ? el("span", { className: "meta", textContent: "Teams sign up under a captain. Each round pairs team against team, and the players within each match-up are paired one-to-one." }) : ""),
     el("h3", { textContent: "Rules" }),
     ...rulesFields(f.draft, false, render),
+    ...gameModeFields(f.draft, render),
     el("div", { className: "an-pick" }, el("textarea", { className: "paste", rows: 2, placeholder: "Description (venue, time, anything players should know)", style: "flex:1 1 360px", onchange: e => { f.description = e.target.value; } }, f.description)),
     el("div", { className: "an-pick" }, btn("Create", () => createTournament(tform)), btn("Cancel", () => { ui.newTournament = false; ui.msg = ""; render(); })))
     : btn("New tournament", () => { ui.newTournament = true; ui.msg = ""; render(); });
@@ -772,7 +816,7 @@ function ratedNote(t) {
   return el("p", { className: "meta", textContent: text });
 }
 function renderOverview(t) {
-  return [el("section", { className: "an-panel" }, ratedNote(t)), t.description ? el("section", { className: "an-panel" }, el("h2", { textContent: "About this tournament" }), el("p", { textContent: t.description, style: "white-space:pre-wrap" })) : "", lockInReminder(t), renderEntry(t), renderRoster(t)];
+  return [el("section", { className: "an-panel" }, ratedNote(t)), gameModesPanel(t), t.description ? el("section", { className: "an-panel" }, el("h2", { textContent: "About this tournament" }), el("p", { textContent: t.description, style: "white-space:pre-wrap" })) : "", lockInReminder(t), renderEntry(t), renderRoster(t)];
 }
 
 // ---- organiser: players -----------------------------------------------------
@@ -903,9 +947,12 @@ function renderDetails(t) {
     el("div", { className: "an-pick" },
       field("Name", el("input", { type: "text", className: "paste", value: t.name, style: "flex:0 1 260px", onchange: e => { if (e.target.value.trim()) set("name", e.target.value.trim(), ""); else render(); } })),
       field("Date", el("input", { type: "date", value: t.date, onchange: e => set("date", e.target.value, "") })),
-      field("Location", el("input", { type: "text", className: "paste", value: t.location, style: "flex:0 1 200px", onchange: e => set("location", e.target.value.trim(), "") })),
+      field("Country", el("select", { onchange: e => { t.location = placeText({ ...t, country: e.target.value }); set("country", e.target.value, ""); } }, ...countryOptions(t.country, t.location && !t.country ? `Not set (was: ${t.location})` : "Not set"))),
+      field("City", el("input", { type: "text", className: "paste", value: t.city ?? "", style: "flex:0 1 150px", onchange: e => { t.location = placeText({ ...t, city: e.target.value }); set("city", e.target.value.trim(), ""); } })),
+      field("Venue", el("input", { type: "text", className: "paste", value: t.venue ?? "", style: "flex:0 1 200px", onchange: e => { t.location = placeText({ ...t, venue: e.target.value }); set("venue", e.target.value.trim(), ""); } })),
       field("Points", el("select", { disabled: t.listsLocked, onchange: e => set("points", +e.target.value, "") }, ...data.season.gameSize.map(n => opt(n, n, t.points === n))))),
     el("div", { className: "an-pick" }, el("textarea", { className: "paste", rows: 3, placeholder: "Description", style: "flex:1 1 420px", onchange: e => set("description", e.target.value, "") }, t.description)),
+    ...gameModeFields(t, () => commit("")),
     el("h3", { textContent: "Registration" }),
     el("div", { className: "an-pick" },
       field("Registration open", el("input", { type: "checkbox", checked: t.registrationOpen, onchange: e => set("registrationOpen", e.target.checked, "") })),
@@ -951,6 +998,35 @@ function renderRules(t) {
     el("p", { className: "meta", textContent: locked ? "The rules are fixed once the first round is drawn." : "Set these before drawing round one." }),
     ...rulesFields(t, locked, commit));
 }
+// ---- game modes: the organiser can say in advance which game mode each round uses (stored in rules.gameModes, round 1 first) ----
+// The names are the game modes of the game. Any other text can be typed too. Later each entry can
+// gain its rulebook summary or a PDF link so players can read the mode on their phone.
+const GAME_MODES = [{ name: "A Game of Thrones" }, { name: "A Clash of Kings" }, { name: "A Feast for Crows" }, { name: "A Dance with Dragons" }, { name: "The Winds of Winter" }, { name: "Honed and Ready" }, { name: "Fire and Blood" }, { name: "Here We Stand" }, { name: "Dark Wings, Dark Words" }, { name: "Banners & Butchery" }];
+const modeOf = (t, n) => (t.rules?.gameModes?.[n - 1] ?? "").trim();
+const roundTitle = (t, r) => `Round ${r.n}${modeOf(t, r.n) ? ` - ${modeOf(t, r.n)}` : ""}${r.done ? "" : " (in progress)"}`;
+const otherModes = new WeakMap();   // rules object -> rounds where "Other..." is chosen
+function gameModeFields(t, onChange) {
+  const n = Math.max(1, t.plannedRounds || 1);
+  const set = (i, v) => { const a = Array.from({ length: Math.max(n, t.rules.gameModes?.length ?? 0) }, (_, k) => t.rules.gameModes?.[k] ?? ""); a[i] = v.trim(); while (a.length && !a.at(-1)) a.pop(); t.rules.gameModes = a; onChange(); };
+  // each round: a drop-down of the game modes plus "Other...", which reveals a box for a custom scenario
+  const others = otherModes.get(t.rules) ?? otherModes.set(t.rules, new Set()).get(t.rules);
+  const input = i => {
+    const v = t.rules.gameModes?.[i] ?? "", custom = others.has(i) || (v && !GAME_MODES.some(m => m.name === v));
+    const pick = el("select", { onchange: e => {
+      if (e.target.value === "\u0000other") { others.add(i); onChange(); return; }
+      others.delete(i); set(i, e.target.value); } },
+      opt("", "Not set", !v && !custom), ...GAME_MODES.map(m => opt(m.name, m.name, !custom && v === m.name)), opt("\u0000other", "Other...", custom));
+    return el("span", { className: "an-pick" }, pick, custom ? el("input", { type: "text", className: "paste", id: `gm-${i}`, value: GAME_MODES.some(m => m.name === v) ? "" : v, placeholder: "Custom game mode or scenario", maxLength: 80, style: "flex:0 1 240px", onchange: e => set(i, e.target.value) }) : "");
+  };
+  return [el("h3", { textContent: "Game modes" }),
+    el("p", { className: "meta", textContent: "Optional. Tell players in advance which game mode each round will use. Choose \"Other...\" for a custom scenario. You can change these at any time." }),
+    el("div", { className: "an-pick" }, ...Array.from({ length: n }, (_, i) => field(`Round ${i + 1}`, input(i))))];
+}
+const gameModesPanel = t => {
+  const rows = Array.from({ length: t.plannedRounds }, (_, i) => [i + 1, modeOf(t, i + 1)]).filter(([, m]) => m);
+  return rows.length ? el("section", { className: "an-panel" }, el("h2", { textContent: "Game modes" }),
+    el("ul", { className: "meta" }, ...rows.map(([n, m]) => el("li", { textContent: `Round ${n}: ${m}` })))) : "";
+};
 const defaultRules = () => ({ pairing: "swiss", avoidClub: true, win: 3, draw: 1, loss: 0, tiebreakers: ["sos", "vpDiff", "vp", "destroyedDiff"], margins: { enabled: true, band: 2, marginalWin: 2, majorWin: 3 } });
 
 // ---- one tournament: rounds -----------------------------------------------
@@ -1224,7 +1300,7 @@ function renderRounds(t) {
     parts.push(el("div", { className: "an-pick tn-bar" }, ...bar));
     if (ui.drawWarnings.length && last && !last.done) parts.push(el("p", { className: "warn", textContent: ui.drawWarnings.join(" ") + " It could not be avoided with the players available. You can edit the seats below." }));
     if (last && !last.done) parts.push(el("p", { className: "meta", textContent: (isTeam(t) ? "Change a seat to swap two players of the same team, to sub in a teammate, or to leave it empty if someone is absent (the other team's player then wins the seat by forfeit and nobody is charged with a loss). " : "Change a seat to swap two players. ") + "Enter victory points (the result fills in) or pick the result yourself. Bonus points are added to a player's tournament points. Open \"Units destroyed\" on a table to cross off the enemy units each player destroyed; their points feed the tie-breaker." }));
-    [...t.rounds].reverse().forEach((r, i) => parts.push(el("details", { open: i === 0 }, el("summary", { textContent: `Round ${r.n}${r.done ? "" : " (in progress)"}` }), renderRound(t, r))));
+    [...t.rounds].reverse().forEach((r, i) => parts.push(el("details", { open: i === 0 }, el("summary", { textContent: roundTitle(t, r) }), renderRound(t, r))));
   }
   return el("section", { className: "an-panel" }, ...parts);
 }
@@ -1309,7 +1385,7 @@ function renderPlayerRounds(t) {
   const rounds = [...t.rounds].reverse();
   return el("section", { className: "an-panel" }, el("h2", { textContent: "Rounds" }),
     rounds.length ? el("p", { className: "meta", textContent: myId() && t.players.some(p => p.pid === myId()) ? "First lock in one of your two lists on your table. Then you can enter the victory points and tick off destroyed units for your own games while a round is open. The organiser can correct anything." : "" }) : el("p", { className: "meta", textContent: "No rounds have been drawn yet." }),
-    ...rounds.map((r, i) => el("details", { open: i === 0 }, el("summary", { textContent: `Round ${r.n}${r.done ? "" : " (in progress)"}` }), renderRound(t, r))));
+    ...rounds.map((r, i) => el("details", { open: i === 0 }, el("summary", { textContent: roundTitle(t, r) }), renderRound(t, r))));
 }
 
 // ---- accounts ---------------------------------------------------------------
@@ -1383,6 +1459,7 @@ async function enterTab() {
       ui.loading = false;
       if (!people.has(pid)) return render();
       try { ui.stats = await cloud.stats(pid); } catch { /* the record is optional */ }
+      if (viewingMe() && cloud.user) { try { ui.cal = await cloud.mine(); } catch { ui.cal = null; /* the calendar is optional */ } }
       try {
         const [R, games] = await Promise.all([cloud.ratings(pid), cloud.gamesOf(pid)]);
         const ids = [...new Set(games.map(g => g.opp_id))].filter(id => !people.has(id));

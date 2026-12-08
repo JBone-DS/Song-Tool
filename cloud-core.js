@@ -29,8 +29,10 @@ const initialsOf = p => {
   return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] ?? "").slice(0, 2)).toUpperCase() || "?";
 };
 
+// "Venue, City, Country" from the three place fields; tournaments made before they existed keep their old free-text location
+const placeText = t => [t.venue, t.city, t.country].map(x => (x ?? "").trim()).filter(Boolean).join(", ") || (t.location ?? "");
 const toTournamentRow = t => ({
-  id: t.id, name: t.name, date: t.date || null, location: t.location ?? "", description: t.description ?? "", points: t.points,
+  id: t.id, name: t.name, date: t.date || null, location: placeText(t), country: t.country ?? "", city: t.city ?? "", venue: t.venue ?? "", description: t.description ?? "", points: t.points,
   planned_rounds: t.plannedRounds, status: t.status, rules: t.rules,
   registration_open: t.registrationOpen !== false, max_players: t.maxPlayers ?? null,
   lists_locked: !!t.listsLocked, hide_lists_until_round1: !!t.hideListsUntilRound1,
@@ -60,7 +62,7 @@ function fromRows(tr, regs, lists, rounds, games, teams = [], matches = [], pick
   const pickOf = (gid, pid) => picks.find(p => p.game_id === gid && p.profile_id === pid)?.slot ?? null;
   const sortedRounds = rounds.filter(r => r.tournament_id === tr.id).sort((x, y) => x.n - y.n);
   return {
-    id: tr.id, owner: tr.owner, name: tr.name, date: tr.date ?? "", location: tr.location, description: tr.description ?? "", points: tr.points,
+    id: tr.id, owner: tr.owner, name: tr.name, date: tr.date ?? "", location: tr.location, country: tr.country ?? "", city: tr.city ?? "", venue: tr.venue ?? "", description: tr.description ?? "", points: tr.points,
     plannedRounds: tr.planned_rounds, status: tr.status, rules: tr.rules,
     registrationOpen: tr.registration_open, maxPlayers: tr.max_players, listsLocked: tr.lists_locked, hideListsUntilRound1: tr.hide_lists_until_round1,
     format: tr.format ?? "individual", teamSize: tr.team_size ?? null,
@@ -117,4 +119,4 @@ function factionRecords(games) {
   return { mine, versus };
 }
 
-if (typeof module !== "undefined") module.exports = { toEntryRow, toSecondListRow, toSavedRow, fromSavedRow, isProvisional, factionRecords, isUuid, newId, displayName, fullName, matchName, initialsOf, toResultRows, toProfileRow, fromProfileRow, toTournamentRow, toRoundRow, toGameRow, toMatchRow, toReportRow, fromRows, snapshotOf };
+if (typeof module !== "undefined") module.exports = { toEntryRow, toSecondListRow, toSavedRow, fromSavedRow, isProvisional, factionRecords, isUuid, newId, displayName, fullName, matchName, initialsOf, toResultRows, toProfileRow, fromProfileRow, toTournamentRow, placeText, toRoundRow, toGameRow, toMatchRow, toReportRow, fromRows, snapshotOf };
