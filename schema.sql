@@ -366,18 +366,54 @@ end $$;
 drop trigger if exists registrations_cap_check on public.registrations;
 create trigger registrations_cap_check before insert or update on public.registrations for each row execute function public.registrations_cap();
 
--- players may report their own games, but not move players between tables or change bonus points or an organiser-fixed result;
+-- players may report their own games (and their own bonus points when the tournament uses them), but not move players between tables or change an organiser-fixed result;
 -- nobody may enter a game until both players have locked in one of their lists their lists
+-- a result is reported by one player (submitted_by) and then confirmed by the other (confirmed); after that only the organiser can change it
+alter table public.games add column if not exists submitted_by uuid;
+alter table public.games add column if not exists confirmed boolean not null default false;
+create or replace function public.bonus_points_on(tid uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select rules->>'bonusPoints' = 'true' from tournaments where id = tid), false)
+$$;
 create or replace function public.games_guard() returns trigger language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid();
 begin
   if coalesce(current_setting('song.pick', true), '') = '1' then return new; end if;   -- the lock-in trigger setting the flags
   if not is_owner(new.tournament_id) then
     if new.a is distinct from old.a or new.b is distinct from old.b or new.round_id <> old.round_id or new.table_no <> old.table_no
-       or new.tournament_id <> old.tournament_id or new.match_id is distinct from old.match_id or new.team is distinct from old.team or new.bonus_a <> old.bonus_a or new.bonus_b <> old.bonus_b or new.manual <> old.manual
+       or new.tournament_id <> old.tournament_id or new.match_id is distinct from old.match_id or new.team is distinct from old.team or new.manual <> old.manual
        or new.locked_a <> old.locked_a or new.locked_b <> old.locked_b then
       raise exception 'Players can only report victory points, destroyed units and the result of their own game.';
     end if;
     if old.manual and new.result is distinct from old.result then raise exception 'The organiser has fixed this result.'; end if;
+    -- bonus points: only the player's own, and only when the organiser switched bonus points on for this tournament
+    if (new.bonus_a <> old.bonus_a and not (old.a = uid and bonus_points_on(new.tournament_id)))
+       or (new.bonus_b <> old.bonus_b and not (old.b = uid and bonus_points_on(new.tournament_id))) then
+      raise exception 'You can only enter your own bonus points, and only when the organiser has switched them on.';
+    end if;
+    if new.submitted_by is not null and new.submitted_by is distinct from old.submitted_by and (new.submitted_by is distinct from uid or uid not in (old.a, old.b)) then
+      raise exception 'Results can only be submitted by a player of this game, in their own name.';
+    end if;
+    if old.confirmed then
+      if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
+         is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
+        raise exception 'These results are confirmed. Only the organiser can change them now.';
+      end if;
+    elsif old.submitted_by is not null then
+      if uid = old.submitted_by then
+        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
+           is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
+          raise exception 'You have already submitted these results. Your opponent has to confirm them.';
+        end if;
+      else   -- the other player: confirm the results as they are (adding their own bonus points), or send them back
+        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b) is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b) then
+          raise exception 'Confirm the results as they are, or send them back to be corrected.';
+        end if;
+        if new.confirmed and new.submitted_by is distinct from old.submitted_by then raise exception 'Confirm the results as they were submitted.'; end if;
+        if not new.confirmed and new.submitted_by is not null then raise exception 'Confirm the results, or send them back.'; end if;
+      end if;
+    else   -- nothing submitted yet: a player can fill the result in, then submit it
+      if new.confirmed then raise exception 'Results are submitted by one player and then confirmed by the other.'; end if;
+    end if;
   end if;
   -- a game cannot be entered, by anybody, until both players have locked in one of their lists
   if new.b is not null and not picks_revealed(new.id)
@@ -386,12 +422,16 @@ begin
           or (new.killed_by_a <> '{}' and new.killed_by_a is distinct from old.killed_by_a) or (new.killed_by_b <> '{}' and new.killed_by_b is distinct from old.killed_by_b)) then
     raise exception 'Both players must lock in one of their lists before the game is entered.';
   end if;
+  if is_owner(new.tournament_id) and (new.a is distinct from old.a or new.b is distinct from old.b) and (old.locked_a or old.locked_b or old.submitted_by is not null or old.confirmed
+       or (old.b is not null and (old.result is not null or old.vp_a is not null or old.vp_b is not null))) then
+    raise exception 'The players on a table cannot be changed while lists are locked in or results are entered. Unlock the lists (and reject the results) first.';
+  end if;
   if is_owner(new.tournament_id) and (new.a is distinct from old.a or new.b is distinct from old.b) then
-    -- somebody else now sits at this table: the old lock-ins no longer apply
+    -- somebody else now sits at this table: the old lock-ins and any submitted result no longer apply
     perform set_config('song.reset', '1', true);
     delete from game_picks where game_id = new.id;
     perform set_config('song.reset', '', true);
-    new.locked_a := false; new.locked_b := false;
+    new.locked_a := false; new.locked_b := false; new.submitted_by := null; new.confirmed := false;
   end if;
   new.updated_by = auth.uid(); new.updated_at = now();
   return new;
@@ -574,6 +614,10 @@ declare tid uuid;
 begin
   select tournament_id into tid from games where id = gid;
   if tid is null or not is_owner(tid) then raise exception 'Only the organiser can clear a lock-in.'; end if;
+  if exists (select 1 from games g where g.id = gid and (g.submitted_by is not null or g.confirmed or g.result is not null or g.vp_a is not null or g.vp_b is not null
+                                                          or g.killed_by_a <> '{}' or g.killed_by_b <> '{}')) then
+    raise exception 'Results have been entered for this game. Reject them first, then unlock the lists.';
+  end if;
   delete from game_picks where game_id = gid;   -- the trigger lowers the flags on the game
 end $$;
 

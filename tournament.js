@@ -515,7 +515,7 @@ async function openTournament(id, { push = true, sub } = {}) {
       const pending = storeGet(PENDING_KEY, null);   // changes made offline that never reached the database
       if (pending?.t?.id === id) { ui.t = pending.t; ui.msg = "Restored changes that had not been saved yet."; cloud.schedule(ui.t); }
     }
-    ui.sub = sub ?? (isOrganiser(ui.t) ? (ui.t.status === "setup" ? "players" : "rounds") : "overview");
+    ui.sub = sub ?? (isOrganiser(ui.t) ? (ui.t.status === "setup" ? "players" : "rounds") : myOpenGame(ui.t) ? "game" : "overview");
     ui.stopWatching = cloud.watch(id, refresh);
   } catch (err) { ui.tid = null; ui.msg = `Could not open the tournament: ${problem(err)}`; }
   ui.loading = false; render();
@@ -533,8 +533,10 @@ async function refresh() {
     const r = await cloud.load(t.id);
     if (!r || ui.t?.id !== t.id || cloud.dirty()) return;
     absorb(r.people);
+    const hadGame = !!myOpenGame(t);
     ui.t = r.t;
     if (isOrganiser(r.t)) cloud.baseline(r.t);
+    else if (!hadGame && myOpenGame(r.t) && ui.sub !== "game") ui.sub = "game";   // a round has just started for this player
     renderSoon();
   } catch { /* the next change tries again */ }
 }
@@ -702,8 +704,15 @@ function renderCardView() {
 }
 const andList = a => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] ?? "");
 // a list laid out like the builder: a big unit tile with its attachments beside it, row by row
-function listView(code, slot) {
+// "Robb Stark, the Young Wolf": the commander and nickname, which is how a list is named in a game
+function listTitle(code, slot) {
   const info = listInfo(code), l = info.list;
+  const cmdr = data.commandersById.get(l.commander) ?? (typeof unitCommander === "function" ? unitCommander(l) : null);
+  return cmdr?.name ? `${cmdr.name}${cmdr.nickname ? `, ${cmdr.nickname}` : ""}` : (info.name || `List ${slot}`);
+}
+function listView(code, slot, opts = {}) {   // opts.compact: the in-game view, titled by commander and without the faction (both lists share one)
+  const info = listInfo(code), l = info.list;
+  const title = listTitle(code, slot);
   const pts = n => el("span", { className: "tile-points", textContent: n });
   const filled = (folder, model, size, points) => {
     const tile = artTile(folder, model); tile.classList.add("filled", size); tile.disabled = true;
@@ -727,9 +736,9 @@ function listView(code, slot) {
   }).filter(Boolean);
   const ncus = (l.ncus ?? []).map(id => data.unitsById.get(id)).filter(Boolean);
   return el("div", { className: "entry-list" },
-    el("h4", { textContent: info.name || `List ${slot}` }),
+    el("h4", { textContent: opts.compact ? title : (info.name || `List ${slot}`) }),
     el("div", { className: "entry-meta-row" },
-      el("p", { className: "meta", textContent: `${info.faction}${info.commander ? ` · Commander: ${info.commander}` : ""} · ${info.points}/${l.gameSize} points` }),
+      el("p", { className: "meta", textContent: opts.compact ? `List ${slot} · ${info.points}/${l.gameSize} points` : `${info.faction}${info.commander ? ` · Commander: ${info.commander}` : ""} · ${info.points}/${l.gameSize} points` }),
       btn("View Tactics Deck", () => openCardView("Tactics deck", tacticsCards(buildDeck(l))))),
     rows.length ? el("h3", { className: "entry-sub", textContent: "Combat Units" }) : "",
     ...rows,
@@ -816,7 +825,7 @@ function ratedNote(t) {
   return el("p", { className: "meta", textContent: text });
 }
 function renderOverview(t) {
-  return [el("section", { className: "an-panel" }, ratedNote(t)), gameModesPanel(t), t.description ? el("section", { className: "an-panel" }, el("h2", { textContent: "About this tournament" }), el("p", { textContent: t.description, style: "white-space:pre-wrap" })) : "", lockInReminder(t), renderEntry(t), renderRoster(t)];
+  return [el("section", { className: "an-panel" }, ratedNote(t)), gameModesPanel(t), t.description ? el("section", { className: "an-panel" }, el("h2", { textContent: "About this tournament" }), el("p", { textContent: t.description, style: "white-space:pre-wrap" })) : "", lockInReminder(t), confirmReminder(t), renderEntry(t), renderRoster(t)];
 }
 
 // ---- organiser: players -----------------------------------------------------
@@ -853,7 +862,7 @@ async function substitute(t, oldPid, sub) {
     const open = t.rounds.at(-1) && !t.rounds.at(-1).done ? t.rounds.at(-1) : null;
     let seated = false;
     for (const g of open?.tables ?? []) for (const s of ["a", "b"]) if (g[s] === oldPid) {
-      g[s] = sub.id; seated = true; g.killedByA = []; g.killedByB = []; g.result = g.b === null ? "a" : null; g.manual = false; g.vpA = g.vpB = null;
+      g[s] = sub.id; seated = true; g.killedByA = []; g.killedByB = []; g.result = g.b === null ? "a" : null; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false;
       g.lockedA = g.lockedB = false; g.pickA = g.pickB = null;   // the substitute locks in their own list (the database clears the old lock-ins)
     }
     ui.replacing = null; ui.subQ = ""; ui.subList = ""; ui.subList2 = ""; ui.subResults = [];
@@ -986,7 +995,9 @@ function rulesFields(t, locked, onChange) {
     el("div", { className: "an-pick" },
       ...(m.enabled ? [num(m, "majorWin", "Pts per Major Win"), num(m, "marginalWin", "Pts per Marginal Win")] : [num(r, "win", "Pts per Win")]),
       num(r, "draw", "Pts per Draw"), num(r, "loss", "Pts per Loss")),
-    el("p", { className: "meta", textContent: "Organisers can add bonus points to any game." }),
+    el("div", { className: "an-pick" },
+      field("Bonus points awarded", el("input", { type: "checkbox", checked: !!r.bonusPoints, onchange: e => { r.bonusPoints = e.target.checked; onChange(); } }))),
+    el("p", { className: "meta", textContent: r.bonusPoints ? "Each player enters their own bonus points for a game when they submit the result. They are added to the player's tournament points, and the organiser can correct them." : "Switch this on if the tournament awards bonus points (for example for painting or sportsmanship). Players then enter their own." }),
     isTeam(t) ? el("p", { className: "meta", textContent: "In a team event the points above are for the team's match: more individual games won than lost is a team win, fewer is a loss, level is a draw (a drawn game is not a win). With marginal and major victories on, a major win is a clean sweep (every game won). Players' own games still count for their individual results and ratings." }) : "",
     el("h3", { textContent: "Tie-breakers" }),
     el("div", { className: "an-pick" }, field("1st", tb(0)), field("2nd", tb(1)), field("3rd", tb(2)), field("4th", tb(3)))];
@@ -1000,8 +1011,21 @@ function renderRules(t) {
 }
 // ---- game modes: the organiser can say in advance which game mode each round uses (stored in rules.gameModes, round 1 first) ----
 // The names are the game modes of the game. Any other text can be typed too. Later each entry can
-// gain its rulebook summary or a PDF link so players can read the mode on their phone.
-const GAME_MODES = [{ name: "A Game of Thrones" }, { name: "A Clash of Kings" }, { name: "A Feast for Crows" }, { name: "A Dance with Dragons" }, { name: "The Winds of Winter" }, { name: "Honed and Ready" }, { name: "Fire and Blood" }, { name: "Here We Stand" }, { name: "Dark Wings, Dark Words" }, { name: "Banners & Butchery" }];
+// gain `summary` (an array of short lines), `image` (a picture such as the deployment map) or `pdf`, and the Current game page shows them.
+// summaries are short paraphrases of the S06 rulebook (pages 27-35); the rulebook is the final word
+const OBJ_RULES = "Claim a token by ending a move with your tray fully over it. You Control it until an enemy unit engaging yours has more remaining ranks. Solo units count their wounds as ranks.";
+const GAME_MODES = [
+  { name: "A Game of Thrones", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks. Each token gets a random Objective card, which is its ability this game.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "A Clash of Kings", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Commander cards: use Objective cards 6 to 10. After the First Player is chosen, starting with the other player, each player picks 2. When your Commander's unit activates, use one card's effect for that round (each card once per game).", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round.", "Score 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack, or 2 VP if it destroys the enemy Commander's unit."] },
+  { name: "A Feast for Crows", summary: ["Deployment: 10 inches from your table edge.", "Two Objective tokens at Short Range from each flank edge along the centre line, each on its own Corpse Pile. Corpse Piles cannot be chosen as terrain. Each token gets a random Objective card.", "A unit holding a token can carry only 1; if it ends a move or action away from the token's Corpse Pile, it drops it and your opponent places it touching that pile.", "While fewer than 4 Corpse Piles are in play, each Infantry unit destroyed creates one (with a new token) within Long Range.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "A Dance with Dragons", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge, each with a random Objective card.", "A unit holding a token cannot March and has Speed 2. A unit can hold only 1 token.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "The Winds of Winter", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks.", "Mission cards: each player takes a Mission Deck, copies of Missions 11 and 12, and 4 more chosen Missions (a hand of 6). From round 2 each player reveals 1 Mission at the start of each round, and both can score it. Revealed Missions are discarded at the round's end.", OBJ_RULES, "Objectives give no VP unless a Mission card says so."] },
+  { name: "Honed and Ready", summary: ["Deployment: 10 inches from your table edge.", "Objective tokens and 2 Castle Walls are placed as on the rulebook map. Impassable terrain cannot be placed. Castle Walls are Impassable terrain.", "Each time VP are scored from the Objectives closest to the Castle Walls, the unit Controlling them suffers D3+2 Hits.", "When a friendly NCU Claims a zone you can instead make 1 unit Controlling a non-centre Objective suffer D3+2 Hits.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "Fire and Blood", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "After deployment, starting with the First Player, players take turns marking enemy Combat Units until 2 on each side are Marked. The owner of a Marked unit picks one of Objective cards 6 to 10 for it, and it keeps that effect all game.", "When your Commander's unit activates, put 1 VP token on an enemy Combat Unit within Long Range.", "Score 1 VP when a friendly Marked unit destroys an enemy with an Attack or Ability, 2 VP when an enemy Marked unit is destroyed, and the VP tokens on any destroyed enemy unit."] },
+  { name: "Here We Stand", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "The battlefield is split into 4 equal quadrants. You Control a quadrant with at least 5 army points in it and more than your opponent. Your Commander adds 3 points.", "Instead of claiming a zone, an NCU may be placed in a quadrant and adds its army points there (1 NCU per quadrant per player).", "From round 2, score 1 VP for each Quadrant you Control at the end of each round."] },
+  { name: "Dark Wings, Dark Words", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Missions: use the Mission Deck without Missions 10 to 12. Reveal 2 Active and 2 Reserve Missions before deployment. From round 3 the Reserve Missions replace the Active ones and 2 new Reserves are drawn. Both players can score Active Missions.", "A friendly NCU Claiming a zone, or your Commander giving up their action, lets you swap an Active Mission for a Reserve one, or redraw a Reserve one.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "Banners & Butchery", summary: ["Deployment: 24 inches from your table edge.", "Four Objective tokens, 12 inches from the deployment edges and 12 inches from the flanks. Tokens in a deployment zone belong to that zone's owner. Terrain can go at least 6 inches from table edges and other terrain, and Impassable terrain is not used. No unit deploys within 1 inch of an enemy.", "From round 2, a unit Controlling an enemy token can destroy it with an Attack action. Its owner then places a new token in their deployment zone, at least 6 inches from other tokens and table edges.", "Score 3 VP for each enemy Objective token a friendly unit destroys (1 VP if your Commander's unit does), and 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack.", "The Victory Through Combat rule is not used."] },
+];
 const modeOf = (t, n) => (t.rules?.gameModes?.[n - 1] ?? "").trim();
 const roundTitle = (t, r) => `Round ${r.n}${modeOf(t, r.n) ? ` - ${modeOf(t, r.n)}` : ""}${r.done ? "" : " (in progress)"}`;
 const otherModes = new WeakMap();   // rules object -> rounds where "Other..." is chosen
@@ -1027,7 +1051,9 @@ const gameModesPanel = t => {
   return rows.length ? el("section", { className: "an-panel" }, el("h2", { textContent: "Game modes" }),
     el("ul", { className: "meta" }, ...rows.map(([n, m]) => el("li", { textContent: `Round ${n}: ${m}` })))) : "";
 };
-const defaultRules = () => ({ pairing: "swiss", avoidClub: true, win: 3, draw: 1, loss: 0, tiebreakers: ["sos", "vpDiff", "vp", "destroyedDiff"], margins: { enabled: true, band: 2, marginalWin: 2, majorWin: 3 } });
+// bonus points are used when the organiser switched them on in the set-up (or, for older tournaments, when a game already has some)
+const bonusOn = t => !!t.rules?.bonusPoints || t.rounds.some(r => r.tables.some(g => g.bonusA || g.bonusB));
+const defaultRules = () => ({ pairing: "swiss", avoidClub: true, bonusPoints: false, win: 3, draw: 1, loss: 0, tiebreakers: ["sos", "vpDiff", "vp", "destroyedDiff"], margins: { enabled: true, band: 2, marginalWin: 2, majorWin: 3 } });
 
 // ---- one tournament: rounds -----------------------------------------------
 
@@ -1071,7 +1097,7 @@ function redraw(t) {
 function setSeat(round, table, side, pid) {
   const other = side === "a" ? "b" : "a";
   const old = table[side];
-  const reset = g => { g.killedByA = []; g.killedByB = []; g.result = null; g.manual = false; g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; };   // a new opponent means the old game record no longer applies
+  const reset = g => { g.killedByA = []; g.killedByB = []; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false; g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; };   // a new opponent means the old game record no longer applies
   if (pid === table[other]) { table[other] = old; table[side] = pid; reset(table); return; }
   for (const g of round.tables) for (const s of ["a", "b"]) if (g !== table || s !== side) if (g[s] === pid) { g[s] = old; reset(g); }
   table[side] = pid; reset(table);
@@ -1081,12 +1107,12 @@ function emptySeat(round, g, side) {
   if (g.b === null) { round.tables = round.tables.filter(x => x !== g); return; }   // both seats empty: the table goes
   const opp = (round.matches ?? []).find(m => m.mid === g.mid);
   if (side === "a") { g.a = g.b; g.team = opp ? (g.team === opp.a ? opp.b : opp.a) : g.team; }
-  g.b = null; g.killedByA = []; g.killedByB = []; g.manual = false; g.vpA = g.vpB = null; g.result = "a";
+  g.b = null; g.killedByA = []; g.killedByB = []; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false; g.result = "a";
 }
 function setTeamSeat(round, g, side, value) {
   if (value === "") emptySeat(round, g, side);
   else if (g[side] !== value) {
-    const old = g[side], wipe = x => { x.killedByA = []; x.killedByB = []; x.result = null; x.manual = false; x.vpA = x.vpB = null; };
+    const old = g[side], wipe = x => { x.killedByA = []; x.killedByB = []; x.result = null; x.manual = false; x.vpA = x.vpB = null; x.submittedBy = null; x.confirmed = false; };
     let where = null;
     for (const x of round.tables) for (const sd of ["a", "b"]) if ((x !== g || sd !== side) && x[sd] === value) where = [x, sd];
     if (where && old !== null) { where[0][where[1]] = old; wipe(where[0]); }
@@ -1099,11 +1125,14 @@ function setTeamSeat(round, g, side, value) {
 function autoResult(t, g) {
   if (g.b !== null && !g.manual) g.result = decideResult(g, ctx(t)).result;
 }
+const settle = g => { if (g.submittedBy && !g.confirmed) g.confirmed = true; };   // an organiser edit settles a game that was waiting for confirmation
 function setResult(t, g, value) {
+  settle(g);
   if (value === "auto") { g.manual = false; autoResult(t, g); }
   else { g.manual = true; g.result = value || null; }
 }
 function setNum(t, table, key, raw) {
+  settle(table);
   table[key] = raw === "" ? null : Math.max(0, Math.round(+raw));
   if (key === "vpA" || key === "vpB") autoResult(t, table);
   commitLater(table);
@@ -1131,26 +1160,171 @@ async function lockFor(t, g, pid, slot) {
 }
 // organiser: clear both lock-ins of a table (a mistake, or the wrong list)
 async function clearLocks(t, g) {
-  try { await cloud.clearLockIn(g.gid); g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; ui.msg = "The lock-ins on that table have been cleared. Both players lock in again."; }
+  try { await cloud.clearLockIn(g.gid); g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; ui.msg = "The lists on that table have been unlocked. Both players lock in again."; }
   catch (err) { ui.msg = `Could not clear them: ${problem(err)}`; }
   render();
 }
 // a reminder for a player whose game in the open round still needs their lock-in
 function myLockInDue(t) {
-  const last = t.rounds.at(-1), me = myId();
-  if (!me || t.status !== "running" || !last || last.done) return null;
-  return last.tables.find(g => g.b !== null && (g.a === me ? !g.lockedA : g.b === me ? !g.lockedB : false)) ?? null;
+  const g = myOpenGame(t), me = myId();
+  return g && (g.a === me ? !g.lockedA : !g.lockedB) ? g : null;
+}
+// has anything been entered for this game's result? (once it has, the lock-ins can no longer be cleared until the organiser rejects the results)
+const hasResults = g => g.b !== null && !!(g.submittedBy || g.confirmed || g.result || g.vpA != null || g.vpB != null || g.killedByA?.length || g.killedByB?.length || g.bonusA || g.bonusB);
+// the organiser throws the results of a game away, so the players can enter them again (and the lock-ins can be cleared if need be)
+function rejectResults(t, g) {
+  g.vpA = g.vpB = null; g.bonusA = g.bonusB = 0; g.killedByA = []; g.killedByB = []; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false;
+  commit("The results of that game were rejected. The players can enter them again.", g);
+}
+// the state of a game's result, shown under the game: submitted by one player, then confirmed by the other
+const resultStatus = g => (g.b === null ? "" : g.confirmed ? el("span", { className: "result-badge ok", textContent: "Results confirmed" })
+  : g.submittedBy ? el("span", { className: "result-badge waiting", textContent: `Results submitted by ${nameOf(g.submittedBy)}, waiting for confirmation` }) : "");
+// shown to the player who has a result to confirm
+function confirmReminder(t) {
+  const g = myOpenGame(t), me = myId();
+  if (!g || !bothLocked(g) || g.confirmed || !g.submittedBy || g.submittedBy === me) return "";
+  return el("section", { className: "an-panel" }, el("h2", { textContent: "Confirm your result" }),
+    el("p", { textContent: `${nameOf(g.submittedBy)} has submitted the result of your game. Please check it and confirm it, or send it back if it is wrong.` }),
+    btn("Go to my game", () => { ui.sub = "game"; render(); }));
 }
 function lockInReminder(t) {
   const g = myLockInDue(t);
   if (!g) return "";
   return el("section", { className: "an-panel" }, el("h2", { textContent: "Lock in your list" }),
     el("p", { textContent: `Round ${t.rounds.at(-1).n}, table ${g.id}: you play ${nameOf(g.a === myId() ? g.b : g.a)}. Choose which of your two lists you are using before you play. Your choice stays secret until both of you have locked in.` }),
-    btn("Go to my table", () => { ui.sub = "rounds"; render(); }));
+    btn("Go to my game", () => { ui.sub = "game"; render(); }));
+}
+
+// ---- current game: what a player sees at their own table during an open round -----------------------------------------
+// the game a player is sitting at in the open round (null with no open round, a bye, or no seat)
+function myOpenGame(t) {
+  const last = t.rounds.at(-1), me = myId();
+  if (!me || t.status !== "running" || !last || last.done) return null;
+  return last.tables.find(g => g.b !== null && (g.a === me || g.b === me)) ?? null;
+}
+function renderCurrentGame(t) {
+  const last = t.rounds.at(-1), g = myOpenGame(t), me = myId();
+  if (!g) {
+    const bye = last && !last.done && last.tables.some(x => x.b === null && x.a === me);
+    return el("section", { className: "an-panel" }, el("h2", { textContent: "Current game" }),
+      el("p", { className: "meta", textContent: bye ? "You have a bye this round, which counts as a win. Nothing to play." : "You have no game in play right now. This page opens when a round starts." }));
+  }
+  const side = g.a === me ? "a" : "b", opp = side === "a" ? g.b : g.a, who = pid => t.players.find(p => p.pid === pid);
+  const mineLocked = side === "a" ? g.lockedA : g.lockedB, theirsLocked = side === "a" ? g.lockedB : g.lockedA, both = bothLocked(g);
+  const myPick = (side === "a" ? g.pickA : g.pickB) ?? 1, theirPick = (side === "a" ? g.pickB : g.pickA) ?? 1;
+  const [m1, m2] = entryCodes(who(me)), [o1, o2] = entryCodes(who(opp));
+  const status = both ? "Both of you have locked in. Good luck!"
+    : mineLocked ? `You locked in list ${myPick}. Waiting for ${nameOf(opp)} to lock in; you will both see the chosen lists then.`
+    : `Choose which of your lists you are playing. It is final, and secret until ${nameOf(opp)} has locked in too${theirsLocked ? " (they already have)" : ""}.`;
+  const head = el("section", { className: "an-panel game-head" }, el("h2", { textContent: `Round ${last.n}, table ${g.id}` }),
+    el("p", {}, el("b", { textContent: "You" }), " v ", el("b", { textContent: matchOf(opp) }), who(opp)?.club ? ` (${who(opp).club})` : ""),
+    el("p", { className: both ? "ok" : "meta", textContent: status }));
+  const column = (title, ...nodes) => el("div", { className: "game-col" }, el("h3", { textContent: title }), ...nodes);
+  const notShown = el("p", { className: "meta", textContent: "Not shown." });
+  // choosing: one drop-down per side above the lists. Your own shows the name you saved the list under, to help you tell them apart;
+  // that name is never shown to your opponent or during the game itself
+  const gk = g.gid ?? g.id;
+  const picker = (codes, who, named) => {
+    const avail = codes.map((c, i) => [c, i + 1]).filter(([c]) => c);
+    if (!avail.length) return { node: notShown, code: null, n: 1 };
+    const n = avail.some(([, k]) => k === ui.gamePick?.[`${gk}:${who}`]) ? ui.gamePick[`${gk}:${who}`] : avail[0][1];
+    const label = ([c, k]) => `List ${k}: ${named && listInfo(c).name ? listInfo(c).name : listTitle(c, k)} (${listInfo(c).points} points / ${activations(listInfo(c).list)} activations)`;
+    const node = avail.length > 1
+      ? el("select", { className: "list-pick", id: `gp-${who}`, onchange: e => { (ui.gamePick ??= {})[`${gk}:${who}`] = +e.target.value; render(); } }, ...avail.map(x => opt(x[1], label(x), x[1] === n)))
+      : el("p", { className: "meta", textContent: label(avail[0]) });
+    return { node, code: avail.find(([, k]) => k === n)[0], n };
+  };
+  const faction = c => (c ? ` · ${listInfo(c).faction}` : "");
+  let lists;
+  if (both) {
+    const mc = listCodeOf(who(me), myPick), oc = listCodeOf(who(opp), theirPick);
+    lists = el("div", { className: "game-grid" }, column("Your list", mc ? listView(mc, myPick, { compact: true }) : notShown),
+      column(`${nameOf(opp)}'s list`, oc ? listView(oc, theirPick, { compact: true }) : notShown));
+  } else {
+    const theirs = picker([o1, o2 && o2 !== o1 ? o2 : null], "theirs", false);
+    const theirCol = column(`${nameOf(opp)}'s lists${faction(o1)}`, theirs.node, ...(theirs.code ? [listView(theirs.code, theirs.n, { compact: true })] : []));
+    if (mineLocked) {
+      const mc = listCodeOf(who(me), myPick);
+      lists = el("div", { className: "game-grid" }, column(`Your list (locked in: list ${myPick})`, mc ? listView(mc, myPick, { compact: true }) : notShown), theirCol);
+    } else {
+      const mine = picker([m1, m2 && m2 !== m1 ? m2 : null], "mine", true);
+      lists = el("div", { className: "game-grid" },
+        column(`Your lists${faction(m1)}`, mine.node, ...(mine.code ? [sure(`lock:${gk}:${mine.n}`, m2 && m2 !== m1 ? `Lock in list ${mine.n}` : "Lock in my list", () => lockIn(t, g, mine.n), "row-btn lock-btn"), listView(mine.code, mine.n, { compact: true })] : [])),
+        theirCol);
+    }
+  }
+  const parts = [head, lists];
+
+  // the game mode chosen by the organiser for this round
+  const mode = modeOf(t, last.n), info = GAME_MODES.find(m => m.name === mode);
+  if (mode) {
+    parts.push(el("section", { className: "an-panel game-mode" }, el("h2", { textContent: `Game mode: ${mode}` }),
+      el("div", { className: "game-mode-body" },
+        info?.image ? el("img", { src: info.image, alt: `${mode} set-up`, className: "game-mode-img" }) : "",
+        el("div", {}, ...(info?.summary?.length ? [el("ul", {}, ...info.summary.map(x => el("li", { textContent: x })))]
+          : [el("p", { className: "meta", textContent: info ? "A summary of this game mode has not been added yet. Check the rulebook." : "A custom game mode chosen by the organiser. Ask them for its rules." })]),
+          ...(info?.pdf ? [el("a", { className: "row-btn", href: info.pdf, target: "_blank", rel: "noopener", textContent: "Open the rules (PDF)" })] : [])))));
+  }
+
+  // results: victory points, then the units destroyed. Both players can report; the organiser can correct anything.
+  const mk = side === "a" ? ["vpA", "bonusA"] : ["vpB", "bonusB"], tk = side === "a" ? ["vpB", "bonusB"] : ["vpA", "bonusA"];
+  const useBonus = bonusOn(t), toN = v => (v === "" || v == null || Number.isNaN(+v) ? null : Math.max(0, Math.round(+v)));
+  // one player submits the result, the other confirms it; after that only the organiser can change it
+  //   open: nothing submitted yet | waiting: you submitted, your opponent has to confirm | confirm: your opponent submitted, you confirm | done: confirmed
+  const stage = g.confirmed ? "done" : g.submittedBy ? (g.submittedBy === me ? "waiting" : "confirm") : "open";
+  // what the player has typed is held here until they press a button; untouched fields follow the saved game
+  const dk = g.gid ?? `${last.n}-${g.id}`, prev = ui.draft?.key === dk ? ui.draft : null;
+  ui.draft = stage === "open" && prev?.dirty ? prev : { key: dk, dirty: false, mine: g[mk[0]] ?? "", theirs: g[tk[0]] ?? "", bonus: prev?.bonusDirty ? prev.bonus : (g[mk[1]] ?? 0), bonusDirty: !!prev?.bonusDirty };
+  const draft = ui.draft;
+  const box = (label, node) => el("div", { className: "game-box" }, el("span", { className: "meta", textContent: label }), node);
+  const field2 = (key, id, editable) => el("input", { type: "number", min: 0, id, value: draft[key], disabled: !both || !editable, style: "width:80px",
+    oninput: e => { draft[key] = e.target.value; if (key === "bonus") draft.bonusDirty = true; draft.dirty = true; const sb = document.getElementById("g-submit"); if (sb) sb.disabled = !canSubmit(); } });
+  const resultText = !g.result ? (both ? "Not decided yet. Enter the victory points and submit, or tick off destroyed units." : "")
+    : (g.result === "draw" ? "Draw" : g.result === side ? "You win" : `${nameOf(opp)} wins`) + resultTier(t, g);
+  const send = msg => { draft.dirty = false; draft.bonusDirty = false; commit(msg, g); };
+  const submit = () => {
+    g[mk[0]] = toN(draft.mine); g[tk[0]] = toN(draft.theirs);
+    if (useBonus) g[mk[1]] = toN(draft.bonus) ?? 0;
+    autoResult(t, g); g.submittedBy = me; g.confirmed = false;
+    send(`Results submitted. ${nameOf(opp)} now has to confirm them.`);
+  };
+  const confirmIt = () => { if (useBonus) g[mk[1]] = toN(draft.bonus) ?? 0; g.confirmed = true; send("Results confirmed. They are now official, and only the organiser can change them."); };
+  const sendBack = () => { g.submittedBy = null; g.confirmed = false; send(`Sent back. ${nameOf(g.a === me ? g.b : g.a)} can submit the results again.`); };
+  const canSubmit = () => both && ((toN(draft.mine) != null && toN(draft.theirs) != null) || !!g.result);
+  const score = `${g[mk[0]] ?? "-"} to ${g[tk[0]] ?? "-"}${useBonus ? `, bonus ${g[mk[1]] ?? 0} and ${g[tk[1]] ?? 0}` : ""}`;
+  const buttons = stage === "open" ? [el("button", { className: "row-btn submit-btn", id: "g-submit", disabled: !canSubmit(), textContent: "Submit results", onclick: submit })]
+    : stage === "confirm" ? [el("button", { className: "row-btn submit-btn", id: "g-confirm", textContent: "Confirm results", onclick: confirmIt }), sure(`back:${dk}`, "Reject Submitted Results", sendBack)] : [];
+  const note = stage === "open" ? "Once you submit results, your opponent will then be asked to confirm them."
+    : stage === "confirm" ? `${nameOf(opp)} has entered the results above. Please confirm to lock in the results.`
+    : stage === "waiting" ? `Submitted (${score}). Waiting for ${nameOf(opp)} to confirm them. The organiser can correct them if needed.`
+    : `Results confirmed (${score}). Only the organiser can change them now.`;
+  parts.push(el("section", { className: "an-panel game-results" + (stage === "confirm" ? " confirming" : "") }, el("h2", { textContent: stage === "confirm" ? "Confirm the results" : "Result" }),
+    both ? "" : el("p", { className: "meta", textContent: "You can enter the result once both of you have locked in a list." }),
+    el("div", { className: "game-boxes" },
+      box("Your victory points", field2("mine", "g-vp-mine", stage === "open")), box(`${nameOf(opp)}'s victory points`, field2("theirs", "g-vp-theirs", stage === "open")),
+      box("Result", el("b", { textContent: resultText || "-" })),
+      ...(useBonus ? [box("Your bonus points", field2("bonus", "g-bonus-mine", stage === "open" || stage === "confirm")), box(`${nameOf(opp)}'s bonus points`, el("span", { textContent: g[tk[1]] ?? 0 }))] : [])),
+    both ? el("div", { className: "kill-pair" }, killList(t, g, side, stage === "open"), killList(t, g, side === "a" ? "b" : "a", stage === "open")) : "",
+    buttons.length ? el("div", { className: "submit-row" }, ...buttons) : "",
+    el("p", { className: stage === "done" ? "ok" : stage === "confirm" ? "confirm-note" : "meta", textContent: note }),
+    el("p", { id: "game-save-error", className: "save-error", hidden: !saveErrorText(), textContent: saveErrorText() })));
+  parts.push(el("p", {}, btn("See all the match-ups", () => { ui.sub = "rounds"; render(); })));
+  return parts;
+}
+// the Rounds page headline for a player: their own game first
+function ownGameCard(t) {
+  const g = myOpenGame(t), me = myId();
+  if (!g) return "";
+  const opp = g.a === me ? g.b : g.a, last = t.rounds.at(-1), mode = modeOf(t, last.n);
+  return el("div", { className: "game-card" }, el("h3", { textContent: "Your game" }),
+    el("p", { textContent: `Round ${last.n}, table ${g.id}: you v ${matchOf(opp)}${mode ? ` (${mode})` : ""}` }),
+    el("p", { className: "meta", textContent: bothLocked(g) ? (g.confirmed ? "Result confirmed." : g.submittedBy ? (g.submittedBy === me ? "Waiting for your opponent to confirm the result." : "Your opponent has submitted the result. Please confirm it.") : g.result ? "Played." : "Both lists are locked in.") : (g.a === me ? g.lockedA : g.lockedB) ? "You have locked in. Waiting for your opponent." : "You still need to lock in a list." }),
+    btn("Open my current game", () => { ui.sub = "game"; render(); }));
 }
 
 // ---- units destroyed: a checklist of the enemy army's units, crossed off as they die ----
 function toggleKill(t, g, key, i) {
+  if (isOrganiser(t)) settle(g);
   const now = new Set(g[key] ?? []);
   if (now.has(i)) now.delete(i); else now.add(i);
   g[key] = [...now].sort((a, b) => a - b);
@@ -1180,28 +1354,33 @@ function killList(t, g, side, editable) {
   return el("div", { className: "kill-box" }, head, el("div", { className: "kill-grid" }, ...tiles));
 }
 
-function renderRound(t, round) {
+// "(major win, victory points)": how a decided game was won
+const RESULT_BASIS = { wipeout: "army wiped out", vp: "victory points", table: "points on the table", tied: "level on points on the table" };
+function resultTier(t, g) {
+  const tier = winTier(g, t.rules, ctx(t)), basis = g.manual || !g.result ? "" : RESULT_BASIS[decideResult(g, ctx(t)).basis] ?? "";
+  return [tier, basis].filter(Boolean).length ? ` (${[tier, basis].filter(Boolean).join(", ")})` : "";
+}
+function renderRound(t, round, opts = {}) {   // opts.watch: the view of a player or visitor, where the open round shows only the match-ups
   const org = isOrganiser(t), open = !round.done && t.status === "running";
   const editable = org && open;   // the organiser changes anything
-  const reports = g => !org && open && !!myId() && (g.a === myId() || g.b === myId());   // a player reports victory points and destroyed units of their own game
+  const reports = g => !opts.watch && !org && open && !!myId() && (g.a === myId() || g.b === myId());   // a player reports victory points and destroyed units of their own game
   const canScore = g => editable || reports(g);
   const scoreable = g => canScore(g) && bothLocked(g);   // victory points and destroyed units wait for both lock-ins
   const players = t.players.map(p => p.pid);
   const oppTeamOf = g => { const m = (round.matches ?? []).find(x => x.mid === g.mid); return m ? (g.team === m.a ? m.b : m.a) : null; };
+  // players cannot be swapped on a table once anybody has locked in a list or a result exists: unlock the lists (or reject the results) first
+  const seatsLocked = g => !!(g.lockedA || g.lockedB || hasResults(g));
+  const SEAT_LOCKED = "Unlock the lists on this table (and reject any results) before changing the players.";
   const teamSeat = (g, side) => {   // team events: a seat holds a member of that side's team, or is left empty (forfeit)
     const team = side === "a" ? g.team : oppTeamOf(g), mem = t.players.filter(p => p.teamId === team);
-    return editable ? el("select", { id: `seat-${round.n}-${g.id}-${side}`, onchange: e => { setTeamSeat(round, g, side, e.target.value); commit(); } },
+    return editable ? el("select", { id: `seat-${round.n}-${g.id}-${side}`, disabled: seatsLocked(g), title: seatsLocked(g) ? SEAT_LOCKED : "", onchange: e => { setTeamSeat(round, g, side, e.target.value); commit(); } },
       opt("", "- empty (forfeit) -", g[side] === null), ...mem.map(p => opt(p.pid, matchOf(p.pid) + (p.dropped ? " (dropped)" : ""), g[side] === p.pid)))
       : el("span", { textContent: g[side] === null ? "(empty)" : matchOf(g[side]) });
   };
-  const seat = (g, side) => isTeam(t) ? teamSeat(g, side) : editable ? el("select", { id: `seat-${round.n}-${g.id}-${side}`, onchange: e => { setSeat(round, g, side, e.target.value); commit(); } },
+  const seat = (g, side) => isTeam(t) ? teamSeat(g, side) : editable ? el("select", { id: `seat-${round.n}-${g.id}-${side}`, disabled: seatsLocked(g), title: seatsLocked(g) ? SEAT_LOCKED : "", onchange: e => { setSeat(round, g, side, e.target.value); commit(); } },
     ...players.map(pid => opt(pid, matchOf(pid) + (t.players.find(p => p.pid === pid).dropped ? " (dropped)" : ""), g[side] === pid))) : el("span", { textContent: matchOf(g[side]) });
   const numField = (g, key) => (key.startsWith("vp") ? scoreable(g) : editable) ? el("input", { type: "number", min: 0, id: `${key}-${round.n}-${g.id}`, value: g[key] ?? "", style: "width:52px", onchange: e => setNum(t, g, key, e.target.value) }) : el("span", { textContent: g[key] ?? "" });
-  const BASIS = { wipeout: "army wiped out", vp: "victory points", table: "points on the table", tied: "level on points on the table" };
-  const tierText = g => {
-    const tier = winTier(g, t.rules, ctx(t)), basis = g.manual || !g.result ? "" : BASIS[decideResult(g, ctx(t)).basis] ?? "";
-    return [tier, basis].filter(Boolean).length ? ` (${[tier, basis].filter(Boolean).join(", ")})` : "";
-  };
+  const tierText = g => resultTier(t, g);
   // the lock-in line under a table: pick a list, wait for the opponent, or (once both have locked) see who plays what
   const lockRow = g => {
     const me = myId(), side = g.a === me ? "a" : g.b === me ? "b" : null, live = open && !round.done;
@@ -1213,7 +1392,7 @@ function renderRound(t, round) {
         ...(code ? [el("a", { className: "row-btn", href: `index.html#list=${code}`, target: "_blank", textContent: "View" })] : []));
     };
     let parts;
-    if (bothLocked(g)) parts = [el("span", { className: "ok lock-note", textContent: "Both locked in." }), played(g.a), " ", played(g.b)];
+    if (bothLocked(g)) parts = [played(g.a), played(g.b), el("span", { className: "result-badge ok lock-badge", textContent: "Lists locked in" })];
     else if (!live && !g.lockedA && !g.lockedB) return null;   // a game from before lock-ins existed
     else if (side && !mine && live) {
       const p = who(me), c1 = p?.listCode, c2 = p?.listCode2;
@@ -1226,7 +1405,7 @@ function renderRound(t, round) {
     else if (side && mine) parts = [el("span", { className: "meta", textContent: `You locked in list ${side === "a" ? g.pickA : g.pickB}. Waiting for ${nameOf(opp)} to lock in; you will both see the lists then.` })];
     else {   // the organiser (or a visitor): the organiser also sees which list each player locked in, on tables they do not play at
       const state = (locked, pick) => (locked ? `has locked in${pick ? ` list ${pick}` : ""}` : "has not yet");
-      parts = [el("span", { className: "meta", textContent: `Waiting for lock-ins: ${nameOf(g.a)} ${state(g.lockedA, g.pickA)}, ${nameOf(g.b)} ${state(g.lockedB, g.pickB)}.` })];
+      parts = [];   // who has not locked in is shown by the lines below
     }
     if (org && live && g.gid) {   // the organiser can lock in for a player who has not (they are shown the player's lists)
       for (const sd of ["a", "b"]) {
@@ -1238,7 +1417,9 @@ function renderRound(t, round) {
           ...(two ? [sure(`ol:${g.gid}:${pid}:2`, `List 2: ${listSummary(c2)}`, () => lockFor(t, g, pid, 2))] : [])));
       }
     }
-    if (org && live && (g.lockedA || g.lockedB) && g.gid) parts.push(" ", sure(`clr:${g.gid}`, "Clear lock-ins", () => clearLocks(t, g)));
+    if (org && live && (g.lockedA || g.lockedB) && g.gid) parts.push(hasResults(g)
+      ? el("button", { className: "row-btn", textContent: "Unlock Lists", disabled: true, title: "Reject the results first, then the lists can be unlocked." })
+      : sure(`clr:${g.gid}`, "Unlock Lists", () => clearLocks(t, g)));
     return el("tr", { className: "lock-row" }, el("td"), el("td", { colSpan: 7 }, ...parts));
   };
   const rowsOf = tables => tables.flatMap(g => {
@@ -1248,16 +1429,19 @@ function renderRound(t, round) {
     const key = `${round.n}-${g.id}`, isOpen = ui.openKills === key;
     const c = ctx(t), left = side => (c.tableStart(side === "a" ? g.a : g.b, g) - killedPoints(t, g, side === "a" ? "b" : "a"));
     const done = `${nameOf(g.a)} destroyed ${killedPoints(t, g, "a")} pts (${left("b")} left on ${nameOf(g.b)}'s table), ${nameOf(g.b)} destroyed ${killedPoints(t, g, "b")} pts (${left("a")} left on ${nameOf(g.a)}'s table)`;
-    return [el("tr", {}, el("td", { textContent: g.id }), el("td", {}, seat(g, "a")), el("td", {}, numField(g, "vpA")), el("td", {}, numField(g, "bonusA")),
-      el("td", {}, seat(g, "b")), el("td", {}, numField(g, "vpB")), el("td", {}, numField(g, "bonusB")),
-      el("td", {}, editable && bothLocked(g) ? el("span", {}, el("select", { id: `res-${round.n}-${g.id}`, onchange: e => { setResult(t, g, e.target.value); commitLater(); } },
+    const hasStatus = hasResults(g) && (g.submittedBy || g.confirmed || editable), showKills = bothLocked(g) && !(opts.watch && open);
+    return [el("tr", { className: "game-first " + (g.a === myId() || g.b === myId() ? "mine" : "") + (hasStatus || showKills ? " has-status" : "") }, el("td", { textContent: g.id }), el("td", {}, seat(g, "a")), el("td", {}, numField(g, "vpA")), ...(bonusOn(t) ? [el("td", {}, numField(g, "bonusA"))] : []),
+      el("td", {}, seat(g, "b")), el("td", {}, numField(g, "vpB")), ...(bonusOn(t) ? [el("td", {}, numField(g, "bonusB"))] : []),
+      el("td", {}, ...[editable && bothLocked(g) ? el("span", {}, el("select", { id: `res-${round.n}-${g.id}`, onchange: e => { setResult(t, g, e.target.value); commitLater(); } },
         opt("auto", g.manual || !g.result ? "Automatic" : "Automatic (from the game)", !g.manual), opt("", "- no result -", g.manual && !g.result), opt("a", `${nameOf(g.a)} wins`, g.result === "a"), opt("draw", "Draw", g.result === "draw"), opt("b", `${nameOf(g.b)} wins`, g.result === "b")),
         el("span", { className: "meta", textContent: tierText(g) }))
-        : el("span", { textContent: (g.result === "a" ? `${nameOf(g.a)} wins` : g.result === "b" ? `${nameOf(g.b)} wins` : g.result === "draw" ? "Draw" : "") + tierText(g) }))),
-    lockRow(g) ?? "",
-    el("tr", { className: "kills-row" }, el("td"), el("td", { colSpan: 7 },
+        : el("span", { textContent: (g.result === "a" ? `${nameOf(g.a)} wins` : g.result === "b" ? `${nameOf(g.b)} wins` : g.result === "draw" ? "Draw" : "") + tierText(g) })])),
+    !showKills ? "" : el("tr", { className: "kills-row" + (hasStatus ? " has-status" : "") }, el("td"), el("td", { colSpan: 7 },
       el("button", { className: "row-btn", textContent: `${isOpen ? "Hide" : "Units destroyed"}: ${done}`, onclick: () => { ui.openKills = isOpen ? null : key; render(); } }),
-      isOpen ? el("div", { className: "kill-pair" }, killList(t, g, "a", scoreable(g)), killList(t, g, "b", scoreable(g))) : ""))];
+      isOpen ? el("div", { className: "kill-pair" }, killList(t, g, "a", scoreable(g)), killList(t, g, "b", scoreable(g))) : "")),
+    g.b !== null && hasStatus ? el("tr", { className: "status-row" }, el("td"), el("td", { colSpan: 7 }, el("div", { className: "status-line" }, resultStatus(g),
+      editable && hasResults(g) ? sure(`rej:${round.n}-${g.id}`, "Reject Results", () => rejectResults(t, g)) : ""))) : "",
+    opts.watch && open ? "" : lockRow(g) ?? ""];
   });
   const matchRows = isTeam(t) ? (round.matches ?? []).flatMap(m => {
     const o = matchOutcome(t, round, m, ctx(t)), A = teamLabel(t, m.a), B = m.b ? teamLabel(t, m.b) : "";
@@ -1266,7 +1450,7 @@ function renderRound(t, round) {
     return [el("tr", { className: "match-row" }, el("th", { colSpan: 8, textContent: text })), ...rowsOf(round.tables.filter(g => g.mid === m.mid))];
   }) : rowsOf(round.tables);
   return el("div", { className: "table-wrap" }, el("table", { className: "an-table tn rnd" },
-    el("thead", {}, el("tr", {}, ...["Table", "Player A", "VP", "Bonus", "Player B", "VP", "Bonus", "Result"].map(h => el("th", { textContent: h })))), el("tbody", {}, ...matchRows)));
+    el("thead", {}, el("tr", {}, ...["Table", "Player A", "VP", ...(bonusOn(t) ? ["Bonus"] : []), "Player B", "VP", ...(bonusOn(t) ? ["Bonus"] : []), "Result"].map(h => el("th", { textContent: h })))), el("tbody", {}, ...matchRows)));
 }
 // team rounds: nobody may sit twice (absent players simply have no seat)
 const teamSeatsOk = tables => { const seen = tables.flatMap(g => [g.a, g.b]).filter(x => x !== null); return new Set(seen).size === seen.length; };
@@ -1278,7 +1462,7 @@ function renderRounds(t) {
       btn("Start tournament and draw round 1", () => startTournament(t), t.status !== "setup"));
   } else {
     parts.push(el("p", { className: "meta", textContent: `Round ${played} of ${t.plannedRounds} complete${t.status === "finished" ? ". The tournament is finished." : "."}` }));
-    const unfinished = last && !last.done ? last.tables.filter(g => g.b !== null && !g.result).length : 0;
+    const unfinished = last && !last.done ? last.tables.filter(g => g.b !== null && (!g.result || (g.submittedBy && !g.confirmed))).length : 0;
     const results = last && !last.done ? last.tables.some(g => g.b !== null && g.result) : false;
     // with marginal / major victories the margin must be known, so both victory point totals are needed for every decided game
     const missingVp = last && !last.done && t.rules.margins?.enabled
@@ -1289,7 +1473,7 @@ function renderRounds(t) {
       bar.push(btn("Finish round", () => {
           if (isTeam(t) ? !teamSeatsOk(last.tables) : !drawIsComplete(t, last.tables)) { ui.msg = isTeam(t) ? "A player is seated twice. Check the seats below." : "Every playing player must be seated exactly once. Check the seats below."; return render(); }
           last.done = true; ui.drawWarnings = []; ui.openKills = null; commit(`Round ${last.n} finished.`); }, unfinished > 0 || missingVp > 0),
-        btn("Redraw round", () => redraw(t), results));
+        btn("Redraw round", () => redraw(t), results || last.tables.some(g => g.lockedA || g.lockedB)));
       if (unfinished) bar.push(el("span", { className: "meta", textContent: `${unfinished} table${unfinished > 1 ? "s" : ""} still need a result.` }));
       else if (missingVp) bar.push(el("span", { className: "meta", textContent: `Enter both players' victory points on ${missingVp} table${missingVp > 1 ? "s" : ""} so the margin of victory is known.` }));
     } else if (t.status === "running") {
@@ -1299,7 +1483,7 @@ function renderRounds(t) {
     } else bar.push(btn("Reopen tournament", () => { t.status = "running"; commit("Tournament reopened."); cloud.clearResults(t.id).then(() => cloud.recomputeRatings()).catch(err => { ui.msg = `Reopened, but the saved results could not be cleared: ${problem(err)}`; render(); }); }));
     parts.push(el("div", { className: "an-pick tn-bar" }, ...bar));
     if (ui.drawWarnings.length && last && !last.done) parts.push(el("p", { className: "warn", textContent: ui.drawWarnings.join(" ") + " It could not be avoided with the players available. You can edit the seats below." }));
-    if (last && !last.done) parts.push(el("p", { className: "meta", textContent: (isTeam(t) ? "Change a seat to swap two players of the same team, to sub in a teammate, or to leave it empty if someone is absent (the other team's player then wins the seat by forfeit and nobody is charged with a loss). " : "Change a seat to swap two players. ") + "Enter victory points (the result fills in) or pick the result yourself. Bonus points are added to a player's tournament points. Open \"Units destroyed\" on a table to cross off the enemy units each player destroyed; their points feed the tie-breaker." }));
+    if (last && !last.done) parts.push(el("p", { className: "meta", textContent: (isTeam(t) ? "Change a seat to swap two players of the same team, to sub in a teammate, or to leave it empty if someone is absent (the other team's player then wins the seat by forfeit and nobody is charged with a loss). " : "Change a seat to swap two players. ") + "Enter victory points (the result fills in) or pick the result yourself. " + (bonusOn(t) ? "Bonus points are added to a player's tournament points. " : "") + "Open \"Units destroyed\" on a table to cross off the enemy units each player destroyed; their points feed the tie-breaker." }));
     [...t.rounds].reverse().forEach((r, i) => parts.push(el("details", { open: i === 0 }, el("summary", { textContent: roundTitle(t, r) }), renderRound(t, r))));
   }
   return el("section", { className: "an-panel" }, ...parts);
@@ -1368,7 +1552,8 @@ async function saveResults(t) {
 
 function renderTournamentView(t) {
   const org = isOrganiser(t);
-  const subs = org ? [["players", "Players"], ["details", "Details"], ["rules", "Rules"], ["rounds", "Rounds"], ["standings", "Standings"]] : [["overview", "Overview"], ["rounds", "Rounds"], ["standings", "Standings"]];
+  const subs = org ? [["players", "Players"], ["details", "Details"], ["rules", "Rules"], ["rounds", "Rounds"], ["standings", "Standings"]]
+    : [["overview", "Overview"], ...(myOpenGame(t) ? [["game", "Current game"]] : []), ["rounds", "Rounds"], ["standings", "Standings"]];
   if (!subs.some(([k]) => k === ui.sub)) ui.sub = subs[0][0];
   const head = el("section", { className: "an-panel" }, el("h2", { textContent: t.name }),
     el("p", { className: "meta", textContent: [t.date, t.location, `${t.points} points`, isTeam(t) ? `teams of ${t.teamSize}` : "", `${t.plannedRounds} rounds`, t.status, org ? "you are the organiser" : ""].filter(Boolean).join(" - ") }),
@@ -1377,21 +1562,27 @@ function renderTournamentView(t) {
       onclick: e => { e.preventDefault(); ui.sub = k; ui.msg = ""; render(); } })),
       ...(org ? [] : [el("a", { href: "#", className: "nav-link", textContent: "Back", onclick: async e => { e.preventDefault(); closeTournament(); ui.msg = ""; await enterTab(); } })])));
   const body = org ? { players: renderPlayers, details: renderDetails, rules: renderRules, rounds: renderRounds, standings: renderStandings }[ui.sub]
-    : { overview: renderOverview, rounds: renderPlayerRounds, standings: renderStandings }[ui.sub];
+    : { overview: renderOverview, game: renderCurrentGame, rounds: renderPlayerRounds, standings: renderStandings }[ui.sub];
   return [head, ...[].concat(body(t))];
 }
 // the rounds as a player or visitor sees them (a player can report their own games)
 function renderPlayerRounds(t) {
   const rounds = [...t.rounds].reverse();
   return el("section", { className: "an-panel" }, el("h2", { textContent: "Rounds" }),
-    rounds.length ? el("p", { className: "meta", textContent: myId() && t.players.some(p => p.pid === myId()) ? "First lock in one of your two lists on your table. Then you can enter the victory points and tick off destroyed units for your own games while a round is open. The organiser can correct anything." : "" }) : el("p", { className: "meta", textContent: "No rounds have been drawn yet." }),
-    ...rounds.map((r, i) => el("details", { open: i === 0 }, el("summary", { textContent: roundTitle(t, r) }), renderRound(t, r))));
+    rounds.length ? el("p", { className: "meta", textContent: myId() && t.players.some(p => p.pid === myId()) ? "Your own game is on the Current game page, where you lock in a list and enter the result. The organiser can correct anything." : "" }) : el("p", { className: "meta", textContent: "No rounds have been drawn yet." }),
+    ownGameCard(t),
+    ...(myOpenGame(t) ? [el("h3", { textContent: "All match-ups" })] : []),
+    ...rounds.map((r, i) => el("details", { open: i === 0 }, el("summary", { textContent: roundTitle(t, r) }), renderRound(t, r, { watch: true }))));
 }
 
 // ---- accounts ---------------------------------------------------------------
 
 const statusText = () => `Signed in as ${displayName(me) || cloud.user?.email || ""}. ` + ({ saving: "Saving...", saved: "All changes saved.", offline: "Not saved yet. It will retry when the connection is back." }[cloud.status] ?? "");
-const showStatus = () => { const n = document.getElementById("cloud-status"); if (n) n.textContent = statusText(); };   // updates in place, so typing is not interrupted
+const saveErrorText = () => cloud.status === "offline" && cloud.lastError ? `These results have not been saved: ${cloud.lastError}` : "";
+const showStatus = () => {
+  const n = document.getElementById("cloud-status"); if (n) n.textContent = statusText();
+  const e = document.getElementById("game-save-error"); if (e) { e.textContent = saveErrorText(); e.hidden = !e.textContent; }
+};   // updates in place, so typing is not interrupted
 
 function renderSignIn() {
   return el("section", { className: "an-panel" }, el("h2", { textContent: "Sign in or create an account" }),

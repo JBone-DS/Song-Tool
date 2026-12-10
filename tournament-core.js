@@ -97,7 +97,7 @@ function gameRows(t, opts = {}) {
         rows.push({ team: teamA, pid: g.a, opp: null, points: winPoints(g, t.rules, opts) + bonus(g.bonusA), vp: 0, vpAgainst: 0, destroyed: 0, lost: 0, bye: true, outcome: "w", major: false });
         continue;
       }
-      if (!g.result) continue;
+      if (!g.result || awaitingConfirm(g)) continue;
       const pts = o => (o === "w" ? null : o === "d" ? t.rules.draw : t.rules.loss);
       const oa = g.result === "a" ? "w" : g.result === "draw" ? "d" : "l";
       const ob = g.result === "b" ? "w" : g.result === "draw" ? "d" : "l";
@@ -114,6 +114,9 @@ function gameRows(t, opts = {}) {
 // ---- standings ----------------------------------------------------------
 
 // one row per player, best first. Players who dropped stay in the table.
+// a result a player has submitted only counts once the opponent has confirmed it (or the organiser has settled it)
+const awaitingConfirm = g => !!g.submittedBy && !g.confirmed;
+
 function standings(t, opts = {}) {
   const rows = gameRows(t, opts);
   const base = new Map(t.players.map(p => [p.pid, { pid: p.pid, dropped: !!p.dropped, played: 0, w: 0, d: 0, l: 0, byes: 0, majors: 0, points: 0, vp: 0, vpAgainst: 0, destroyed: 0, lost: 0, opps: [] }]));
@@ -253,7 +256,7 @@ function matchOutcome(t, round, match, opts = {}) {
     if (g.mid !== match.mid) continue;
     any = true;
     if (g.b === null) { if (g.team === match.a) winsA++; else winsB++; continue; }
-    const res = g.result;
+    const res = awaitingConfirm(g) ? null : g.result;
     if (!res) { open = true; continue; }
     if (res === "draw") { draws++; continue; }
     if ((res === "a") === (g.team === match.a)) winsA++; else winsB++;

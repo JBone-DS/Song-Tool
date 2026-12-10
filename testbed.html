@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Testbed | ASOIAF Tool</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app"></div>
+    <!-- The testbed is the real tournament page (the same scripts) running against a separate TEST database with fake players. -->
+    <script>
+    // keep this page's browser storage apart from the real site's, in case both are served from the same address
+    (() => {
+      const P = "testbed:", g = Storage.prototype.getItem, s = Storage.prototype.setItem, r = Storage.prototype.removeItem;
+      Storage.prototype.getItem = function (k) { return g.call(this, P + k); };
+      Storage.prototype.setItem = function (k, v) { return s.call(this, P + k, v); };
+      Storage.prototype.removeItem = function (k) { return r.call(this, P + k); };
+    })();
+    window.SONG_NO_UI = true;
+    </script>
+    <script src="app.js"></script>
+    <script src="countries.js"></script>
+    <script src="tournament-core.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.50.0/dist/umd/supabase.js"></script>
+    <script src="testbed-config.js"></script>
+    <script src="testbed-people.js"></script>
+    <script src="testbed.js"></script>
+</body>
+</html>

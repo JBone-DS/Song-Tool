@@ -243,7 +243,7 @@ const cloud = {
   // send a player's report of a game a moment after the last change
   reportGame(g) {
     if (!g.gid) return;
-    this._reports.set(g.gid, toReportRow(g));
+    this._reports.set(g.gid, toReportRow(g, this.user?.id));
     this._setStatus("saving");
     clearTimeout(this._reportTimer);
     this._reportTimer = setTimeout(() => this._sendReports(), 700);
@@ -251,9 +251,10 @@ const cloud = {
   async _sendReports() {
     try {
       for (const [gid, row] of [...this._reports]) { this._check(await this.client.from("games").update(row).eq("id", gid)); this._reports.delete(gid); }
-      this._setStatus("saved");
+      this.lastError = ""; this._setStatus("saved");
     } catch (err) {
       console.error("Report failed:", err);
+      this.lastError = err?.message || String(err);
       this._setStatus("offline");
       this._reportTimer = setTimeout(() => this._sendReports(), 15000);
     }
