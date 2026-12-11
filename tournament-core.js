@@ -9,7 +9,10 @@
 //     (every player has two lists; pickA / pickB are the list, 1 or 2, each side locked in for that game - null until known)
 //   }
 // A table with b === null is a bye. result is "a", "b", "draw", or null while the game is unplayed.
-// killedByA lists which units of B's army A destroyed, as positions in B's list (killedByB likewise).
+// killedByA lists which units of B's army A destroyed, as positions in B's list (killedByB likewise). modA is a signed points
+// adjustment to what A destroyed (modB likewise), for the exceptions the unit ticks cannot show: a resurrected unit, a destroyed
+// or exchanged attachment and so on. A positive number adds points destroyed, a negative number takes them away.
+const killMod = (g, destroyer) => Number(destroyer === "a" ? g.modA : g.modB) || 0;
 // Standings take optional { rowPoints(pid, g) -> [points of each row of that player's list], unitRows(pid, g) -> [positions of its unit rows],
 // tableStart(pid, g) -> army points less NCUs } to turn kills into points, spot a wiped-out army and work out points left on the table.
 // g is the game, because a player has two lists and may play a different one each game.
@@ -44,11 +47,12 @@ function wipedOut(g, side, opts = {}) {
   const killed = new Set(side === "a" ? g.killedByB : g.killedByA);
   return rows.length > 0 && rows.every(i => killed.has(i));
 }
-// Points still on the table: the army total, less NCU costs, less what the enemy destroyed. null if unknown.
+// Points still on the table: the army total, less NCU costs, less what the enemy destroyed (ticked units, plus their modifier). null if unknown.
 function tableLeft(g, side, opts = {}) {
   if (!opts.tableStart) return null;
-  const pid = side === "a" ? g.a : g.b;
-  return opts.tableStart(pid, g) - killedWorth(pid, side === "a" ? g.killedByB : g.killedByA, opts, g);
+  const pid = side === "a" ? g.a : g.b, destroyer = side === "a" ? "b" : "a", start = opts.tableStart(pid, g);
+  const lost = killedWorth(pid, side === "a" ? g.killedByB : g.killedByA, opts, g) + killMod(g, destroyer);
+  return Math.min(start, Math.max(0, start - lost));
 }
 
 // Decide a game: { result: "a" | "b" | "draw" | null, basis: "wipeout" | "vp" | "table" | "tied" | null }.

@@ -862,7 +862,7 @@ async function substitute(t, oldPid, sub) {
     const open = t.rounds.at(-1) && !t.rounds.at(-1).done ? t.rounds.at(-1) : null;
     let seated = false;
     for (const g of open?.tables ?? []) for (const s of ["a", "b"]) if (g[s] === oldPid) {
-      g[s] = sub.id; seated = true; g.killedByA = []; g.killedByB = []; g.result = g.b === null ? "a" : null; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false;
+      g[s] = sub.id; seated = true; g.killedByA = []; g.killedByB = []; g.modA = g.modB = 0; g.result = g.b === null ? "a" : null; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false;
       g.lockedA = g.lockedB = false; g.pickA = g.pickB = null;   // the substitute locks in their own list (the database clears the old lock-ins)
     }
     ui.replacing = null; ui.subQ = ""; ui.subList = ""; ui.subList2 = ""; ui.subResults = [];
@@ -1014,17 +1014,27 @@ function renderRules(t) {
 // gain `summary` (an array of short lines), `image` (a picture such as the deployment map) or `pdf`, and the Current game page shows them.
 // summaries are short paraphrases of the S06 rulebook (pages 27-35); the rulebook is the final word
 const OBJ_RULES = "Claim a token by ending a move with your tray fully over it. You Control it until an enemy unit engaging yours has more remaining ranks. Solo units count their wounds as ranks.";
+// full-screen view of a picture: tap anywhere, press Escape, or use the Close button to leave it
+function enlargeImage(src, alt) {
+  const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const box = el("div", { className: "lightbox", role: "dialog", "aria-label": alt, onclick: close },
+    el("img", { src, alt }), el("button", { type: "button", className: "lightbox-close", textContent: "Close", onclick: close }),
+    el("p", { className: "lightbox-hint", textContent: "Pinch to zoom in further. Tap anywhere to close." }));
+  document.addEventListener("keydown", onKey);
+  document.body.append(box);
+}
 const GAME_MODES = [
-  { name: "A Game of Thrones", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks. Each token gets a random Objective card, which is its ability this game.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
-  { name: "A Clash of Kings", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Commander cards: use Objective cards 6 to 10. After the First Player is chosen, starting with the other player, each player picks 2. When your Commander's unit activates, use one card's effect for that round (each card once per game).", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round.", "Score 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack, or 2 VP if it destroys the enemy Commander's unit."] },
-  { name: "A Feast for Crows", summary: ["Deployment: 10 inches from your table edge.", "Two Objective tokens at Short Range from each flank edge along the centre line, each on its own Corpse Pile. Corpse Piles cannot be chosen as terrain. Each token gets a random Objective card.", "A unit holding a token can carry only 1; if it ends a move or action away from the token's Corpse Pile, it drops it and your opponent places it touching that pile.", "While fewer than 4 Corpse Piles are in play, each Infantry unit destroyed creates one (with a new token) within Long Range.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
-  { name: "A Dance with Dragons", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge, each with a random Objective card.", "A unit holding a token cannot March and has Speed 2. A unit can hold only 1 token.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
-  { name: "The Winds of Winter", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks.", "Mission cards: each player takes a Mission Deck, copies of Missions 11 and 12, and 4 more chosen Missions (a hand of 6). From round 2 each player reveals 1 Mission at the start of each round, and both can score it. Revealed Missions are discarded at the round's end.", OBJ_RULES, "Objectives give no VP unless a Mission card says so."] },
-  { name: "Honed and Ready", summary: ["Deployment: 10 inches from your table edge.", "Objective tokens and 2 Castle Walls are placed as on the rulebook map. Impassable terrain cannot be placed. Castle Walls are Impassable terrain.", "Each time VP are scored from the Objectives closest to the Castle Walls, the unit Controlling them suffers D3+2 Hits.", "When a friendly NCU Claims a zone you can instead make 1 unit Controlling a non-centre Objective suffer D3+2 Hits.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
-  { name: "Fire and Blood", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "After deployment, starting with the First Player, players take turns marking enemy Combat Units until 2 on each side are Marked. The owner of a Marked unit picks one of Objective cards 6 to 10 for it, and it keeps that effect all game.", "When your Commander's unit activates, put 1 VP token on an enemy Combat Unit within Long Range.", "Score 1 VP when a friendly Marked unit destroys an enemy with an Attack or Ability, 2 VP when an enemy Marked unit is destroyed, and the VP tokens on any destroyed enemy unit."] },
-  { name: "Here We Stand", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "The battlefield is split into 4 equal quadrants. You Control a quadrant with at least 5 army points in it and more than your opponent. Your Commander adds 3 points.", "Instead of claiming a zone, an NCU may be placed in a quadrant and adds its army points there (1 NCU per quadrant per player).", "From round 2, score 1 VP for each Quadrant you Control at the end of each round."] },
-  { name: "Dark Wings, Dark Words", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Missions: use the Mission Deck without Missions 10 to 12. Reveal 2 Active and 2 Reserve Missions before deployment. From round 3 the Reserve Missions replace the Active ones and 2 new Reserves are drawn. Both players can score Active Missions.", "A friendly NCU Claiming a zone, or your Commander giving up their action, lets you swap an Active Mission for a Reserve one, or redraw a Reserve one.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
-  { name: "Banners & Butchery", summary: ["Deployment: 24 inches from your table edge.", "Four Objective tokens, 12 inches from the deployment edges and 12 inches from the flanks. Tokens in a deployment zone belong to that zone's owner. Terrain can go at least 6 inches from table edges and other terrain, and Impassable terrain is not used. No unit deploys within 1 inch of an enemy.", "From round 2, a unit Controlling an enemy token can destroy it with an Attack action. Its owner then places a new token in their deployment zone, at least 6 inches from other tokens and table edges.", "Score 3 VP for each enemy Objective token a friendly unit destroys (1 VP if your Commander's unit does), and 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack.", "The Victory Through Combat rule is not used."] },
+  { name: "A Game of Thrones", image: "images/game_modes/game_of_thrones.jpg", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks. Each token gets a random Objective card, which is its ability this game.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "A Clash of Kings", image: "images/game_modes/clash_of_kings.jpg", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Commander cards: use Objective cards 6 to 10. After the First Player is chosen, starting with the other player, each player picks 2. When your Commander's unit activates, use one card's effect for that round (each card once per game).", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round.", "Score 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack, or 2 VP if it destroys the enemy Commander's unit."] },
+  { name: "A Feast for Crows", image: "images/game_modes/feast_for_crows.jpg", summary: ["Deployment: 10 inches from your table edge.", "Two Objective tokens at Short Range from each flank edge along the centre line, each on its own Corpse Pile. Corpse Piles cannot be chosen as terrain. Each token gets a random Objective card.", "A unit holding a token can carry only 1; if it ends a move or action away from the token's Corpse Pile, it drops it and your opponent places it touching that pile.", "While fewer than 4 Corpse Piles are in play, each Infantry unit destroyed creates one (with a new token) within Long Range.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "A Dance with Dragons", image: "images/game_modes/dance_with_dragons.jpg", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge, each with a random Objective card.", "A unit holding a token cannot March and has Speed 2. A unit can hold only 1 token.", "A unit holding a token that fails a Panic Test or is destroyed loses it to an engaged enemy, or it is placed within 2 inches. Winning a melee against a holder with more remaining ranks takes the token.", "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "The Winds of Winter", image: "images/game_modes/winds_of_winter.jpg", summary: ["Deployment: 10 inches from your table edge.", "Five Objective tokens: one in the centre and four 18 inches from the deployment edges and 6 inches from the flanks.", "Mission cards: each player takes a Mission Deck, copies of Missions 11 and 12, and 4 more chosen Missions (a hand of 6). From round 2 each player reveals 1 Mission at the start of each round, and both can score it. Revealed Missions are discarded at the round's end.", OBJ_RULES, "Objectives give no VP unless a Mission card says so."] },
+  { name: "Honed and Ready", image: "images/game_modes/honed_and_ready.jpg", summary: ["Deployment: 10 inches from your table edge.", "Objective tokens and 2 Castle Walls are placed as on the rulebook map. Impassable terrain cannot be placed. Castle Walls are Impassable terrain.", "Each time VP are scored from the Objectives closest to the Castle Walls, the unit Controlling them suffers D3+2 Hits.", "When a friendly NCU Claims a zone you can instead make 1 unit Controlling a non-centre Objective suffer D3+2 Hits.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "Fire and Blood", image: "images/game_modes/fire_and_blood.jpg", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "After deployment, starting with the First Player, players take turns marking enemy Combat Units until 2 on each side are Marked. The owner of a Marked unit picks one of Objective cards 6 to 10 for it, and it keeps that effect all game.", "When your Commander's unit activates, put 1 VP token on an enemy Combat Unit within Long Range.", "Score 1 VP when a friendly Marked unit destroys an enemy with an Attack or Ability, 2 VP when an enemy Marked unit is destroyed, and the VP tokens on any destroyed enemy unit."] },
+  { name: "Here We Stand", image: "images/game_modes/here_we_stand.jpg", summary: ["Deployment: 18 inches from your table edge.", "Terrain can go anywhere at least 6 inches from table edges and other terrain.", "The battlefield is split into 4 equal quadrants. You Control a quadrant with at least 5 army points in it and more than your opponent. Your Commander adds 3 points.", "Instead of claiming a zone, an NCU may be placed in a quadrant and adds its army points there (1 NCU per quadrant per player).", "From round 2, score 1 VP for each Quadrant you Control at the end of each round."] },
+  { name: "Dark Wings, Dark Words", image: "images/game_modes/dark_wings_dark_words.jpg", summary: ["Deployment: 10 inches from your table edge.", "Three Objective tokens: the centre and one 6 inches from each flank edge.", "Missions: use the Mission Deck without Missions 10 to 12. Reveal 2 Active and 2 Reserve Missions before deployment. From round 3 the Reserve Missions replace the Active ones and 2 new Reserves are drawn. Both players can score Active Missions.", "A friendly NCU Claiming a zone, or your Commander giving up their action, lets you swap an Active Mission for a Reserve one, or redraw a Reserve one.", OBJ_RULES, "From round 2, score 1 VP for each Objective you Control at the end of each round."] },
+  { name: "Banners & Butchery", image: "images/game_modes/banners_and_butchery.jpg", summary: ["Deployment: 24 inches from your table edge.", "Four Objective tokens, 12 inches from the deployment edges and 12 inches from the flanks. Tokens in a deployment zone belong to that zone's owner. Terrain can go at least 6 inches from table edges and other terrain, and Impassable terrain is not used. No unit deploys within 1 inch of an enemy.", "From round 2, a unit Controlling an enemy token can destroy it with an Attack action. Its owner then places a new token in their deployment zone, at least 6 inches from other tokens and table edges.", "Score 3 VP for each enemy Objective token a friendly unit destroys (1 VP if your Commander's unit does), and 1 VP each time your Commander's unit destroys an enemy unit with an Ability or Attack.", "The Victory Through Combat rule is not used."] },
 ];
 const modeOf = (t, n) => (t.rules?.gameModes?.[n - 1] ?? "").trim();
 const roundTitle = (t, r) => `Round ${r.n}${modeOf(t, r.n) ? ` - ${modeOf(t, r.n)}` : ""}${r.done ? "" : " (in progress)"}`;
@@ -1097,7 +1107,7 @@ function redraw(t) {
 function setSeat(round, table, side, pid) {
   const other = side === "a" ? "b" : "a";
   const old = table[side];
-  const reset = g => { g.killedByA = []; g.killedByB = []; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false; g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; };   // a new opponent means the old game record no longer applies
+  const reset = g => { g.killedByA = []; g.killedByB = []; g.modA = g.modB = 0; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false; g.lockedA = g.lockedB = false; g.pickA = g.pickB = null; };   // a new opponent means the old game record no longer applies
   if (pid === table[other]) { table[other] = old; table[side] = pid; reset(table); return; }
   for (const g of round.tables) for (const s of ["a", "b"]) if (g !== table || s !== side) if (g[s] === pid) { g[s] = old; reset(g); }
   table[side] = pid; reset(table);
@@ -1107,12 +1117,12 @@ function emptySeat(round, g, side) {
   if (g.b === null) { round.tables = round.tables.filter(x => x !== g); return; }   // both seats empty: the table goes
   const opp = (round.matches ?? []).find(m => m.mid === g.mid);
   if (side === "a") { g.a = g.b; g.team = opp ? (g.team === opp.a ? opp.b : opp.a) : g.team; }
-  g.b = null; g.killedByA = []; g.killedByB = []; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false; g.result = "a";
+  g.b = null; g.killedByA = []; g.killedByB = []; g.modA = g.modB = 0; g.manual = false; g.vpA = g.vpB = null; g.submittedBy = null; g.confirmed = false; g.result = "a";
 }
 function setTeamSeat(round, g, side, value) {
   if (value === "") emptySeat(round, g, side);
   else if (g[side] !== value) {
-    const old = g[side], wipe = x => { x.killedByA = []; x.killedByB = []; x.result = null; x.manual = false; x.vpA = x.vpB = null; x.submittedBy = null; x.confirmed = false; };
+    const old = g[side], wipe = x => { x.killedByA = []; x.killedByB = []; x.modA = x.modB = 0; x.result = null; x.manual = false; x.vpA = x.vpB = null; x.submittedBy = null; x.confirmed = false; };
     let where = null;
     for (const x of round.tables) for (const sd of ["a", "b"]) if ((x !== g || sd !== side) && x[sd] === value) where = [x, sd];
     if (where && old !== null) { where[0][where[1]] = old; wipe(where[0]); }
@@ -1170,10 +1180,10 @@ function myLockInDue(t) {
   return g && (g.a === me ? !g.lockedA : !g.lockedB) ? g : null;
 }
 // has anything been entered for this game's result? (once it has, the lock-ins can no longer be cleared until the organiser rejects the results)
-const hasResults = g => g.b !== null && !!(g.submittedBy || g.confirmed || g.result || g.vpA != null || g.vpB != null || g.killedByA?.length || g.killedByB?.length || g.bonusA || g.bonusB);
+const hasResults = g => g.b !== null && !!(g.submittedBy || g.confirmed || g.result || g.vpA != null || g.vpB != null || g.killedByA?.length || g.killedByB?.length || g.modA || g.modB || g.bonusA || g.bonusB);
 // the organiser throws the results of a game away, so the players can enter them again (and the lock-ins can be cleared if need be)
 function rejectResults(t, g) {
-  g.vpA = g.vpB = null; g.bonusA = g.bonusB = 0; g.killedByA = []; g.killedByB = []; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false;
+  g.vpA = g.vpB = null; g.bonusA = g.bonusB = 0; g.killedByA = []; g.killedByB = []; g.modA = g.modB = 0; g.result = null; g.manual = false; g.submittedBy = null; g.confirmed = false;
   commit("The results of that game were rejected. The players can enter them again.", g);
 }
 // the state of a game's result, shown under the game: submitted by one player, then confirmed by the other
@@ -1260,7 +1270,8 @@ function renderCurrentGame(t) {
   if (mode) {
     parts.push(el("section", { className: "an-panel game-mode" }, el("h2", { textContent: `Game mode: ${mode}` }),
       el("div", { className: "game-mode-body" },
-        info?.image ? el("img", { src: info.image, alt: `${mode} set-up`, className: "game-mode-img" }) : "",
+        info?.image ? el("button", { type: "button", className: "game-mode-zoom", title: "Tap to enlarge", "aria-label": `Enlarge the ${mode} set-up`, onclick: () => enlargeImage(info.image, `${mode} set-up`) },
+          el("img", { src: info.image, alt: `${mode} set-up`, className: "game-mode-img" }), el("span", { className: "zoom-hint", textContent: "Tap to enlarge" })) : "",
         el("div", {}, ...(info?.summary?.length ? [el("ul", {}, ...info.summary.map(x => el("li", { textContent: x })))]
           : [el("p", { className: "meta", textContent: info ? "A summary of this game mode has not been added yet. Check the rulebook." : "A custom game mode chosen by the organiser. Ask them for its rules." })]),
           ...(info?.pdf ? [el("a", { className: "row-btn", href: info.pdf, target: "_blank", rel: "noopener", textContent: "Open the rules (PDF)" })] : [])))));
@@ -1323,6 +1334,7 @@ function ownGameCard(t) {
 }
 
 // ---- units destroyed: a checklist of the enemy army's units, crossed off as they die ----
+// g[key] lists the destroyed units as positions in the enemy list
 function toggleKill(t, g, key, i) {
   if (isOrganiser(t)) settle(g);
   const now = new Set(g[key] ?? []);
@@ -1331,9 +1343,18 @@ function toggleKill(t, g, key, i) {
   autoResult(t, g);
   commit(ui.msg, g);
 }
+const modKeyOf = side => side === "a" ? "modA" : "modB";
+// the modifier counts for the exceptions the ticks cannot show (resurrected units, destroyed or exchanged attachments, ...)
+function setKillMod(t, g, side, value) {
+  if (isOrganiser(t)) settle(g);
+  g[modKeyOf(side)] = Number.isFinite(value) ? Math.trunc(value) : 0;
+  autoResult(t, g);
+  commit(ui.msg, g);
+}
 const killedPoints = (t, g, side) => {   // points of the enemy army that `side` has destroyed in this game
   const opp = side === "a" ? g.b : g.a, pts = rowPointsOf(t, opp, g);
-  return (g[side === "a" ? "killedByA" : "killedByB"] ?? []).reduce((n, i) => n + (pts[i] ?? 0), 0);
+  const ticked = (g[side === "a" ? "killedByA" : "killedByB"] ?? []).reduce((n, i) => n + (pts[i] ?? 0), 0);   // a unit counts with its attachments
+  return Math.max(0, ticked + (Number(g[modKeyOf(side)]) || 0));
 };
 function killList(t, g, side, editable) {
   const opp = side === "a" ? g.b : g.a, key = side === "a" ? "killedByA" : "killedByB";
@@ -1343,15 +1364,26 @@ function killList(t, g, side, editable) {
   const dead = new Set(g[key] ?? []);
   const tiles = info.rows.map((row, i) => {
     if (!row) return null;
-    const shown = row.withAttachments;
-    const tile = el("button", { className: "kill-tile" + (dead.has(i) ? " dead" : ""), disabled: !editable, onclick: () => toggleKill(t, g, key, i),
-      title: [row.unit.name, ...row.attachments].join(" + ") + ` (${shown} points)${dead.has(i) ? " - destroyed" : ""}` });
+    const shown = row.withAttachments, isDead = dead.has(i);
+    const tile = el("button", { className: "kill-tile" + (isDead ? " dead" : ""), disabled: !editable, onclick: () => toggleKill(t, g, key, i),
+      title: [row.unit.name, ...row.attachments].join(" + ") + ` (${shown} points)` });
     const img = el("img", { src: `images/units/${row.unit.id}.jpg`, alt: "" });
     img.onerror = () => { img.remove(); tile.classList.add("noart"); };
     tile.append(img, el("span", { className: "kill-name", textContent: row.unit.name }), el("span", { className: "kill-pts", textContent: `${shown} pts` }));
     return tile;
   }).filter(Boolean);
-  return el("div", { className: "kill-box" }, head, el("div", { className: "kill-grid" }, ...tiles));
+  const mod = Number(g[modKeyOf(side)]) || 0;
+  const input = el("input", { type: "number", step: "1", inputMode: "numeric", className: "kill-mod-input", value: mod, disabled: !editable, "aria-label": "Points modifier",
+    onchange: e => setKillMod(t, g, side, parseInt(e.target.value, 10)) });
+  const modBox = el("div", { className: "kill-mod" },
+    el("strong", { textContent: "Modifier" }),
+    el("div", { className: "kill-mod-row" },
+      el("button", { type: "button", textContent: "−", title: "Take 1 point off", disabled: !editable, onclick: () => setKillMod(t, g, side, mod - 1) }),
+      input,
+      el("button", { type: "button", textContent: "+", title: "Add 1 point", disabled: !editable, onclick: () => setKillMod(t, g, side, mod + 1) })),
+    el("p", { className: "meta", textContent: "For exceptions: Resurrected units, destroyed attachments, exchanged attachments and so on. Add or remove destroyed points (e.g. if a unit was destroyed and then resurrected it needs to count for points on the table but also points destroyed)." }));
+  const hint = editable ? el("p", { className: "meta kill-hint", textContent: "Tap a unit to mark it as destroyed. Units count their attachments." }) : "";
+  return el("div", { className: "kill-box" }, head, hint, el("div", { className: "kill-body" }, el("div", { className: "kill-grid" }, ...tiles), modBox));
 }
 
 // "(major win, victory points)": how a decided game was won
@@ -1427,7 +1459,7 @@ function renderRound(t, round, opts = {}) {   // opts.watch: the view of a playe
       el("td", { colSpan: 2, className: "meta", textContent: "Forfeit win (empty seat)" }), el("td", {}, seat(g, "b")), el("td", { colSpan: 3 }))];
     if (g.b === null) return [el("tr", {}, el("td", { textContent: g.id }), el("td", {}, seat(g, "a")), el("td", { colSpan: 6, className: "meta", textContent: "Bye (counts as a win)" }))];
     const key = `${round.n}-${g.id}`, isOpen = ui.openKills === key;
-    const c = ctx(t), left = side => (c.tableStart(side === "a" ? g.a : g.b, g) - killedPoints(t, g, side === "a" ? "b" : "a"));
+    const c = ctx(t), left = side => (Math.min(c.tableStart(side === "a" ? g.a : g.b, g), Math.max(0, c.tableStart(side === "a" ? g.a : g.b, g) - killedPoints(t, g, side === "a" ? "b" : "a"))));
     const done = `${nameOf(g.a)} destroyed ${killedPoints(t, g, "a")} pts (${left("b")} left on ${nameOf(g.b)}'s table), ${nameOf(g.b)} destroyed ${killedPoints(t, g, "b")} pts (${left("a")} left on ${nameOf(g.a)}'s table)`;
     const hasStatus = hasResults(g) && (g.submittedBy || g.confirmed || editable), showKills = bothLocked(g) && !(opts.watch && open);
     return [el("tr", { className: "game-first " + (g.a === myId() || g.b === myId() ? "mine" : "") + (hasStatus || showKills ? " has-status" : "") }, el("td", { textContent: g.id }), el("td", {}, seat(g, "a")), el("td", {}, numField(g, "vpA")), ...(bonusOn(t) ? [el("td", {}, numField(g, "bonusA"))] : []),

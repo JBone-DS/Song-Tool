@@ -166,6 +166,8 @@ create table if not exists public.games (
   bonus_b        integer not null default 0,
   killed_by_a    integer[] not null default '{}',                -- positions in B's list that A destroyed
   killed_by_b    integer[] not null default '{}',
+  kill_mod_a     integer not null default 0,                     -- signed points adjustment to what A destroyed (resurrected units, destroyed or exchanged attachments, ...)
+  kill_mod_b     integer not null default 0,
   updated_by     uuid,
   updated_at     timestamptz not null default now(),
   unique (round_id, table_no)
@@ -369,6 +371,8 @@ create trigger registrations_cap_check before insert or update on public.registr
 -- players may report their own games (and their own bonus points when the tournament uses them), but not move players between tables or change an organiser-fixed result;
 -- nobody may enter a game until both players have locked in one of their lists their lists
 -- a result is reported by one player (submitted_by) and then confirmed by the other (confirmed); after that only the organiser can change it
+alter table public.games add column if not exists kill_mod_a integer not null default 0;
+alter table public.games add column if not exists kill_mod_b integer not null default 0;
 alter table public.games add column if not exists submitted_by uuid;
 alter table public.games add column if not exists confirmed boolean not null default false;
 create or replace function public.bonus_points_on(tid uuid) returns boolean language sql stable security definer set search_path = public as $$
@@ -394,18 +398,18 @@ begin
       raise exception 'Results can only be submitted by a player of this game, in their own name.';
     end if;
     if old.confirmed then
-      if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
-         is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
+      if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.kill_mod_a, new.kill_mod_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
+         is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.kill_mod_a, old.kill_mod_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
         raise exception 'These results are confirmed. Only the organiser can change them now.';
       end if;
     elsif old.submitted_by is not null then
       if uid = old.submitted_by then
-        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
-           is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
+        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.kill_mod_a, new.kill_mod_b, new.bonus_a, new.bonus_b, new.submitted_by, new.confirmed)
+           is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.kill_mod_a, old.kill_mod_b, old.bonus_a, old.bonus_b, old.submitted_by, old.confirmed) then
           raise exception 'You have already submitted these results. Your opponent has to confirm them.';
         end if;
       else   -- the other player: confirm the results as they are (adding their own bonus points), or send them back
-        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b) is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b) then
+        if (new.vp_a, new.vp_b, new.result, new.killed_by_a, new.killed_by_b, new.kill_mod_a, new.kill_mod_b) is distinct from (old.vp_a, old.vp_b, old.result, old.killed_by_a, old.killed_by_b, old.kill_mod_a, old.kill_mod_b) then
           raise exception 'Confirm the results as they are, or send them back to be corrected.';
         end if;
         if new.confirmed and new.submitted_by is distinct from old.submitted_by then raise exception 'Confirm the results as they were submitted.'; end if;
@@ -419,7 +423,8 @@ begin
   if new.b is not null and not picks_revealed(new.id)
      and ((new.vp_a is not null and new.vp_a is distinct from old.vp_a) or (new.vp_b is not null and new.vp_b is distinct from old.vp_b)
           or (new.result is not null and new.result is distinct from old.result)
-          or (new.killed_by_a <> '{}' and new.killed_by_a is distinct from old.killed_by_a) or (new.killed_by_b <> '{}' and new.killed_by_b is distinct from old.killed_by_b)) then
+          or (new.killed_by_a <> '{}' and new.killed_by_a is distinct from old.killed_by_a) or (new.killed_by_b <> '{}' and new.killed_by_b is distinct from old.killed_by_b)
+          or (new.kill_mod_a <> 0 and new.kill_mod_a is distinct from old.kill_mod_a) or (new.kill_mod_b <> 0 and new.kill_mod_b is distinct from old.kill_mod_b)) then
     raise exception 'Both players must lock in one of their lists before the game is entered.';
   end if;
   if is_owner(new.tournament_id) and (new.a is distinct from old.a or new.b is distinct from old.b) and (old.locked_a or old.locked_b or old.submitted_by is not null or old.confirmed
@@ -615,7 +620,7 @@ begin
   select tournament_id into tid from games where id = gid;
   if tid is null or not is_owner(tid) then raise exception 'Only the organiser can clear a lock-in.'; end if;
   if exists (select 1 from games g where g.id = gid and (g.submitted_by is not null or g.confirmed or g.result is not null or g.vp_a is not null or g.vp_b is not null
-                                                          or g.killed_by_a <> '{}' or g.killed_by_b <> '{}')) then
+                                                          or g.killed_by_a <> '{}' or g.killed_by_b <> '{}' or g.kill_mod_a <> 0 or g.kill_mod_b <> 0)) then
     raise exception 'Results have been entered for this game. Reject them first, then unlock the lists.';
   end if;
   delete from game_picks where game_id = gid;   -- the trigger lowers the flags on the game

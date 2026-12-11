@@ -42,7 +42,7 @@ const toRoundRow = (t, r) => ({ tournament_id: t.id, n: r.n, done: !!r.done });
 const toGameRow = (t, r, g, roundId) => ({
   round_id: roundId, tournament_id: t.id, table_no: g.id, a: g.a, b: g.b ?? null, result: g.result ?? null, manual: !!g.manual,
   vp_a: int(g.vpA), vp_b: int(g.vpB), bonus_a: int(g.bonusA) ?? 0, bonus_b: int(g.bonusB) ?? 0,
-  killed_by_a: g.killedByA ?? [], killed_by_b: g.killedByB ?? [], match_id: g.mid ?? null, team: g.team ?? null,
+  killed_by_a: g.killedByA ?? [], killed_by_b: g.killedByB ?? [], kill_mod_a: int(g.modA) ?? 0, kill_mod_b: int(g.modB) ?? 0, match_id: g.mid ?? null, team: g.team ?? null,
   submitted_by: g.submittedBy ?? null, confirmed: !!g.confirmed,
 });
 // a team match-up of a round (team_b is null for a bye)
@@ -54,7 +54,7 @@ const toResultRows = (t, st) => st.map(s => ({
 }));
 // the fields a player may report on their own game
 // a player's report of their game: victory points, result and destroyed units, plus their OWN bonus points (`me` is the reporting player)
-const toReportRow = (g, me) => ({ vp_a: int(g.vpA), vp_b: int(g.vpB), result: g.result ?? null, killed_by_a: g.killedByA ?? [], killed_by_b: g.killedByB ?? [],
+const toReportRow = (g, me) => ({ vp_a: int(g.vpA), vp_b: int(g.vpB), result: g.result ?? null, killed_by_a: g.killedByA ?? [], killed_by_b: g.killedByB ?? [], kill_mod_a: int(g.modA) ?? 0, kill_mod_b: int(g.modB) ?? 0,
   ...(me && g.a === me ? { bonus_a: int(g.bonusA) ?? 0 } : {}), ...(me && g.b === me ? { bonus_b: int(g.bonusB) ?? 0 } : {}),
   submitted_by: g.submittedBy ?? null, confirmed: !!g.confirmed });
 
@@ -78,7 +78,7 @@ function fromRows(tr, regs, lists, rounds, games, teams = [], matches = [], pick
       matches: matches.filter(m => m.round_id === r.id).map(m => ({ mid: m.id, a: m.team_a, b: m.team_b })),
       tables: games.filter(g => g.round_id === r.id).sort((x, y) => x.table_no - y.table_no).map(g => ({
         id: g.table_no, gid: g.id, a: g.a, b: g.b, result: g.result, manual: g.manual, vpA: g.vp_a, vpB: g.vp_b, bonusA: g.bonus_a, bonusB: g.bonus_b,
-        killedByA: g.killed_by_a ?? [], killedByB: g.killed_by_b ?? [], mid: g.match_id ?? null, team: g.team ?? null,
+        killedByA: g.killed_by_a ?? [], killedByB: g.killed_by_b ?? [], modA: g.kill_mod_a ?? 0, modB: g.kill_mod_b ?? 0, mid: g.match_id ?? null, team: g.team ?? null,
         submittedBy: g.submitted_by ?? null, confirmed: !!g.confirmed, lockedA: !!g.locked_a, lockedB: !!g.locked_b, pickA: pickOf(g.id, g.a), pickB: g.b ? pickOf(g.id, g.b) : null,
       })),
     })),

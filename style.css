@@ -496,3 +496,41 @@ tr.mine > td { background: rgba(230, 195, 74, 0.12); }
 .rnd tr.game-first:first-child > td, .rnd thead + tbody tr.game-first:first-child > td { border-top: 0; }
 .rnd tr.game-first > td:first-child { font-weight: 700; }
 .rnd tbody td { border-bottom: 0; }
+
+.game-mode-zoom { display: block; position: relative; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.game-mode-zoom .zoom-hint { position: absolute; right: 8px; bottom: 8px; padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; background: rgba(0,0,0,.65); color: #fff; }
+.lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; padding: 12px; cursor: zoom-out; overflow: auto; }
+.lightbox img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 6px; }
+.lightbox-close { position: fixed; top: 12px; right: 12px; padding: 8px 18px; font-size: 1rem; }
+.lightbox { flex-direction: column; gap: 10px; touch-action: pinch-zoom; }
+.lightbox-hint { color: #ddd; font-size: 0.85rem; margin: 0; text-align: center; }
+
+.kill-cell { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.kill-times { position: absolute; top: 4px; right: 4px; padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; background: #b8504a; color: #fff; }
+.kill-again { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 0.75rem; }
+.kill-again span { flex: 1; text-align: center; }
+.kill-again button { min-width: 32px; min-height: 32px; padding: 0; font-size: 1.1rem; line-height: 1; }
+.kill-hint { margin: 0 0 8px; }
+.kill-tile.dead.came-back { border-color: #c9a227; }
+.kill-tile.dead.came-back img { filter: grayscale(1) brightness(0.55); opacity: 0.45; }
+.kill-back { font-size: 0.75rem; padding: 4px 6px; min-height: 32px; }
+.kill-back.on { background: #f6d860; color: #1c1600; border-color: #c9a227; }
+
+/* the controls under a unit tile must never be wider than the tile */
+.kill-cell { overflow: hidden; }
+.kill-again { display: grid; grid-template-columns: 30px minmax(0, 1fr) 30px; align-items: center; gap: 4px; font-size: 0.9rem; font-weight: 700; }
+.kill-again span { text-align: center; }
+.kill-again button { min-width: 0; width: 30px; height: 30px; min-height: 0; padding: 0; font-size: 1.1rem; line-height: 1; }
+.kill-back { width: 100%; box-sizing: border-box; min-height: 30px; padding: 3px 4px; font-size: 0.75rem; line-height: 1.15; white-space: normal; }
+.kill-twice.on { background: #b8504a; color: #fff; border-color: #b8504a; }
+
+/* destroyed units: the tiles on the left, the points modifier on the right (it drops below the tiles on a narrow screen) */
+.kill-body { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.kill-body .kill-grid { flex: 1 1 260px; min-width: 0; }
+.kill-mod { flex: 0 1 170px; min-width: 150px; display: flex; flex-direction: column; gap: 6px; }
+.kill-mod-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 4px; }
+.kill-mod-row button { min-height: 36px; padding: 0; font-size: 1.2rem; line-height: 1; }
+.kill-mod-input { width: 100%; box-sizing: border-box; text-align: center; font-size: 1rem; min-height: 36px; }
+.kill-mod .meta { margin: 0; font-size: 0.8rem; }
+.kill-mod { text-align: center; align-items: center; }
+.kill-mod-row { width: 100%; }
