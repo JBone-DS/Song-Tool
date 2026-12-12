@@ -534,3 +534,9 @@ tr.mine > td { background: rgba(230, 195, 74, 0.12); }
 .kill-mod .meta { margin: 0; font-size: 0.8rem; }
 .kill-mod { text-align: center; align-items: center; }
 .kill-mod-row { width: 100%; }
+@media (max-width: 560px) { .kill-mod { flex: 1 1 100%; } }
+
+/* Ko-fi link in the header: desktop only, the phone header is tight */
+.support-link { border-color: var(--accent); color: var(--accent); }
+.support-link:hover { color: var(--fg); }
+@media (max-width: 640px) { .site-head .support-link { display: none; } }
