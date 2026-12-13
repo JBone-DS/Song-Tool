@@ -1068,7 +1068,7 @@ function renderNav(current) {
     el("img", { className: "brand-emblem", src: "emblem.svg", alt: "", width: 52, height: 60 }),
     el("span", { className: "brand-text" },
       el("span", { className: "brand-name" }, "ASOIAF ", el("span", { className: "brand-accent", textContent: "TOOL" })),
-      el("span", { className: "brand-tag", textContent: "List builder for A Song of Ice and Fire: Tabletop Miniatures Game" })));
+      el("span", { className: "brand-tag", textContent: "List building and tournament play for 'A Song of Ice and Fire: Tabletop Miniatures Game'" })));
   const nav = el("nav", { className: "site-nav" }, link("profile", "tournament.html?profile=me", "My profile"), link("build", "index.html", "Building"), link("analysis", "analysis.html", "Analysis"), link("tournament", "tournament.html", "Tournaments"), link("rankings", "rankings.html", "Rankings"), el("a", { className: "nav-link support-link", href: "https://ko-fi.com/asoiaftool", target: "_blank", rel: "noopener", title: "Support ASOIAF Tool on Ko-fi", textContent: "☕ Support" }));
   return [el("header", { className: "site-head" }, brand, nav),
     el("div", { className: "site-rule" }, el("span"), el("span", { className: "diamond" }), el("span"))];
