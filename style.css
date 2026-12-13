@@ -242,8 +242,8 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
   .brand-emblem { width: 38px; height: 44px; }
   .brand-name { font-size: 1.6rem; }
   .brand-tag { font-size: 0.78rem; letter-spacing: 0.02em; }
-  .site-head .site-nav { width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; padding-bottom: 2px; }
-  .site-head .nav-link { flex: 0 0 auto; white-space: nowrap; }
+  .site-head .site-nav { width: 100%; flex-wrap: wrap; gap: 6px; }   /* all the links stay visible, on two rows if needed */
+  .site-head .nav-link { flex: 0 0 auto; white-space: nowrap; padding: 5px 12px; }
 }
 .nav-link { padding: 5px 14px; border: 1px solid var(--edge); border-radius: 6px; color: var(--sub); text-decoration: none; font-size: 0.9rem; }
 .nav-link:hover { color: var(--fg); }
@@ -542,7 +542,6 @@ tr.mine > td { background: rgba(230, 195, 74, 0.12); }
 /* Ko-fi link in the header: desktop only, the phone header is tight */
 .support-link { border-color: var(--accent); color: var(--accent); }
 .support-link:hover { color: var(--fg); }
-@media (max-width: 640px) { .site-head .support-link { display: none; } }
 
 /* ---- phones: a roomier builder ---- */
 @media (max-width: 560px) {
