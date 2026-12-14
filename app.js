@@ -472,7 +472,7 @@ function hostRows(unit, l) {
 }
 
 function modelById(id) { return data.unitsById.get(id) ?? data.commandersById.get(id); }
-// units that can activate in a round: combat units plus non-combatant units
+// units that can activate in a round: combat units plus non-combat units
 function activations(l) {
   return l.entries.filter(e => e.unit).length + l.ncus.length;
 }
@@ -979,7 +979,7 @@ function exportText() {
   if (list.enemyAttachments.length)
     lines.push(`Attached to enemy units: ${list.enemyAttachments.map(id => modelLabel(data.unitsById.get(id))).join(", ")}`);
   if (list.ncus.length)
-    lines.push(`Non-combatant units: ${list.ncus.map(id => { const u = data.unitsById.get(id); return `${u.name} (${ncuCost(list, id)})`; }).join(", ")}`);
+    lines.push(`Non-combat units: ${list.ncus.map(id => { const u = data.unitsById.get(id); return `${u.name} (${ncuCost(list, id)})`; }).join(", ")}`);
   const att = attachmentTotals(list);
   lines.push("", `Points: ${totalPoints(list)}/${list.gameSize}`);
   if (hasNeutralLimit(list)) lines.push(`Neutral points: ${neutralPoints(list)}/${neutralLimit(list)}`);
@@ -1164,7 +1164,7 @@ function renderPrintSheet() {
     box.append(el("div", { className: "print-row" }, el("h3", { textContent: "Attached to enemy units" }),
       el("div", { className: "print-cards" }, ...list.enemyAttachments.map(printCard))));
   if (list.ncus.length)
-    box.append(el("div", { className: "print-row" }, el("h3", { textContent: "Non-combatant units" }),
+    box.append(el("div", { className: "print-row" }, el("h3", { textContent: "Non-combat units" }),
       el("div", { className: "print-cards" }, ...list.ncus.map(printCard))));
   return box;
 }
@@ -1416,7 +1416,7 @@ function renderSlots() {
     box.append(sectionHead("Attachments to Enemy Units", enemyCards()), enemyRow);
   }
 
-  // non-combatant units
+  // non-combat units
   const ncuRow = el("div", { className: "tile-row" });
   list.ncus.forEach((id, i) =>
     ncuRow.append(slotBox("small", (() => {
@@ -1425,7 +1425,7 @@ function renderSlots() {
     return t;
   })(), () => removeNcu(i))));
   ncuRow.append(slotBox("small", addTile(() => openMenu({ kind: "ncu" }))));
-  box.append(sectionHead("Non-combatant units", ncuCards()), ncuRow);
+  box.append(sectionHead("Non-combat units", ncuCards()), ncuRow);
   return box;
 }
 
@@ -1473,7 +1473,7 @@ function menuStar(model) {
   return (menu.kind === "attachment" || menu.kind === "enemy") && !usesFreePoints(model, list) ? "*" : "";
 }
 function menuTile(model, onclick) {
-  // attachment / non-combatant pickers use the face icons (images/attachments) first, then images/units
+  // attachment / non-combat pickers use the face icons (images/attachments) first, then images/units
   const tile = artTile(menu.kind === "unit" ? "units" : ["attachments", "units"], model, onclick);
   if (menu.kind !== "commander") tile.append(el("span", { className: "tile-points", textContent: `${menuPoints(model)}${menuStar(model)}` }));
   tile.title = model.nickname ? `${model.name} - ${model.nickname}` : model.name;
@@ -1521,7 +1521,7 @@ function renderMenu() {
     pick = id => addAttachment(null, id);
     groups = [["", enemyAttachmentOptions()]];
   } else if (kind === "ncu") {
-    title = "Choose a non-combatant unit";
+    title = "Choose a non-combat unit";
     pick = id => addNcu(id);
     groups = [["", ncuOptions()]];
   } else {
@@ -1625,7 +1625,7 @@ function tacticsCards(deck) {
 }
 function openTactics(deck, index) { gallery = { cards: tacticsCards(deck), index }; render(); }
 
-// the card of a unit, attachment, commander or non-combatant unit (null if there is no picture of it)
+// the card of a unit, attachment, commander or non-combat unit (null if there is no picture of it)
 function modelCard(id, label) {
   const model = modelById(id);
   const pos = data.cards.cards[id];
@@ -1653,7 +1653,7 @@ function rowCards(i) {
 }
 function enemyCards() { return list.enemyAttachments.map(id => modelCard(id, "Attachment for an enemy unit")).filter(Boolean); }
 function ncuCards() {
-  return list.ncus.flatMap(id => [modelCard(id, "Non-combatant unit"), ...(modelById(id)?.extraCards ?? []).map(x => extraCard(x, "Non-combatant unit"))]).filter(Boolean);
+  return list.ncus.flatMap(id => [modelCard(id, "Non-combat unit"), ...(modelById(id)?.extraCards ?? []).map(x => extraCard(x, "Non-combat unit"))]).filter(Boolean);
 }
 function allCards() {
   return [

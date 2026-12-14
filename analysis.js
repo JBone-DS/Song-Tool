@@ -215,7 +215,7 @@ const METRICS = [
   { key: "total", label: "Points", fmt: n => n, },
   { key: "acts", label: "Activations", fmt: n => n, more: true },
   { key: "units", label: "Combat units", fmt: (n, p) => p.units.length, raw: p => p.units.length },
-  { key: "ncus", label: "Non-combatant units", fmt: n => n },
+  { key: "ncus", label: "Non-combat units", fmt: n => n },
   { key: "attachments", label: "Attachments (including commander)", fmt: n => n },
   { key: "orders", label: "Orders available", fmt: n => n, more: true },
   { group: "Damage (per activation)" },
