@@ -600,6 +600,7 @@ tr.mine > td { background: rgba(230, 195, 74, 0.12); }
   .mrow-top { display: flex; gap: 12px; }
   .mrow .mpic { width: 76px; height: 76px; flex: none; aspect-ratio: auto; border-radius: 10px; border-width: 2px; overflow: visible; }
   .mrow .mpic img { border-radius: 8px; }
+  .mrow .mpic.hasart .tile-name { display: none; }   /* the name sits right beside the portrait */
   .mrow .mpic .tile-points { top: -6px; left: -6px; }
   .mrow .mpic.empty { font-size: 2rem; border-style: dashed; overflow: hidden; }
   .mrow-info { flex: 1; min-width: 0; padding-right: 40px; }
