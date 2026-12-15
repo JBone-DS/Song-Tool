@@ -19,6 +19,7 @@ let dialog = null;    // the load or export pop-up: { kind: "load" } | { kind: "
 let confirmNew = false;
 let toolsOpen = storeGet("song-tool-tools-open", false);   // the save / load / share / export panel under the title
 let dragRow = null;    // index of the row being dragged, if any
+let factionSheet = false;   // phones: the faction picker sheet is open
 let gallery = null;   // the tactics card viewer: { cards, index } when open
 let menu = null;   // which pick-menu is open: { kind: "unit" } | { kind: "ncu" } | { kind: "attachment", index }
 
@@ -1231,8 +1232,37 @@ function renderSetup() {
       textContent: !list.faction ? "Choose a faction" : cmd ? menuLabel(cmd) : "Choose a commander",
       onclick: () => openMenu({ kind: "commander" }) }));
 
-  box.append(factionRow, sizes, commanderLine);
+  // phones: one button shows the faction; it opens a sheet to change it (the six-across tiles stay for wider screens)
+  const fac = list.faction ? data.factionsById.get(list.faction) : null;
+  const facBtn = el("button", { className: "m-faction-btn", onclick: () => { factionSheet = true; render(); } },
+    fac ? el("img", { src: `images/factions/${fac.id}.png`, alt: "", width: 36, height: 36 }) : el("span", { className: "m-faction-none" }),
+    el("span", { className: "m-faction-text" },
+      el("span", { className: "m-faction-name", textContent: fac ? fac.name.replace(/^House /, "") : "Choose a faction" }),
+      el("span", { className: "m-faction-sub", textContent: "Faction - tap to change" })),
+    el("span", { className: "m-chevron", textContent: "\u25BE" }));
+  facBtn.setAttribute("aria-label", "Change faction");
+
+  box.append(facBtn, factionRow, sizes, commanderLine);
   return box;
+}
+
+// the faction picker as a sheet from the bottom of the screen (phones)
+function renderFactionSheet() {
+  if (!factionSheet) return null;
+  const close = () => { factionSheet = false; render(); };
+  const overlay = el("div", { className: "overlay sheet-overlay" });
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+  const grid = el("div", { className: "sheet-grid" });
+  [...data.factionsById.values()].forEach(f => {
+    const tile = artTile("factions", f, () => { factionSheet = false; changeFaction(f.id); }, "png");
+    if (list.faction === f.id) tile.classList.add("selected");
+    grid.append(tile);
+  });
+  overlay.append(el("div", { className: "sheet" },
+    el("div", { className: "sheet-handle" }),
+    el("div", { className: "menu-head" }, el("h2", { textContent: "Choose faction" }), el("button", { className: "sheet-done", textContent: "Done", onclick: close })),
+    grid));
+  return overlay;
 }
 
 // ---- the list: one row per unit ---------------------------------------
@@ -1303,6 +1333,90 @@ function sectionHead(title, cards) {
     el("button", { textContent: "View cards", disabled: !cards.length, title: "Look through the cards in this section", onclick: () => openCards(cards) }));
 }
 
+// a small round face for an attachment or commander (images/attachments first, then images/units)
+function avatarImg(model) {
+  const folders = ["attachments", "units"];
+  let tried = 0;
+  const img = el("img", { className: "pill-face", src: `images/${folders[0]}/${model.id}.jpg`, alt: "", width: 32, height: 32 });
+  img.onerror = () => { tried++; if (tried < folders.length) img.src = `images/${folders[tried]}/${model.id}.jpg`; else img.style.visibility = "hidden"; };
+  return img;
+}
+
+// a button-sized chip for one attachment (or the commander) on a unit: face, name, cost and a remove button
+function attachPill(model, cost, onRemove, isCommander) {
+  return el("div", { className: isCommander ? "pill commander" : "pill", title: isCommander ? `${modelLabel(model)} (commander)` : modelLabel(model) },
+    avatarImg(model),
+    el("span", { className: "pill-name", textContent: model.name }),
+    el("span", { className: "pill-cost", textContent: isCommander ? "C" : String(cost) }),
+    el("button", { className: "pill-x", textContent: "\u00D7", title: isCommander ? "Remove the commander" : `Remove ${model.name}`, "aria-label": isCommander ? "Remove the commander" : `Remove ${model.name}`, onclick: onRemove }));
+}
+
+// phones: one compact card per unit row (the wider row layout is hidden there, this one is hidden on wider screens)
+function mobileRow(entry, i) {
+  const u = entry.unit ? data.unitsById.get(entry.unit) : null;
+  const isCmdUnit = !!(u && unitCommander(list) && list.commanderUnit === i);
+  const card = el("div", { className: "mrow" });
+
+  const top = el("div", { className: "mrow-top" });
+  let pic;
+  if (u) {
+    const tile = artTile("units", u);
+    tile.classList.add("filled", `faction-${u.faction}`, "mpic");
+    if (isCmdUnit) tile.classList.add("commander");
+    tile.append(el("span", { className: "tile-points", textContent: String(isCmdUnit ? unitCommander(list).points : rowCost(list, i)) }));
+    if (!isCmdUnit) { tile.classList.add("swap"); tile.title = `${u.name} - tap to swap`; tile.onclick = () => openMenu({ kind: "unit", index: i }); }
+    pic = tile;
+  } else {
+    pic = el("button", { className: "tile empty mpic", textContent: "+", title: "Choose a unit", "aria-label": "Choose a unit", onclick: () => openMenu({ kind: "unit", index: i }) });
+  }
+  const info = el("div", { className: "mrow-info" });
+  if (u) {
+    info.append(el("div", { className: "mrow-name", textContent: u.name }),
+      el("div", { className: "mrow-meta" }, el("span", { className: "cap", textContent: u.type }), ` \u00B7 ${isCmdUnit ? `${unitCommander(list).points} pts as commander` : `${rowCost(list, i)} pts`}`));
+    if (u.stats) info.append(el("div", { className: "mrow-meta", textContent: `Spd ${u.stats.speed} \u00B7 Def ${u.stats.defense} \u00B7 Mor ${u.stats.morale}` }));
+  } else info.append(el("div", { className: "mrow-name", textContent: "No unit chosen" }));
+  const abilities = [...new Set([...(u?.traits ?? []), ...modelsOnUnit(list, i).flatMap(id => modelById(id)?.traits ?? [])])].map(prettyTrait);
+  const loyalties = [...new Set([u, ...modelsOnUnit(list, i).map(modelById)].map(m => m?.loyalty).filter(Boolean))];
+  loyalties.forEach(l => abilities.push(`Loyalty: ${l.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase())}`));
+  const keywords = [...new Set(modelsOnUnit(list, i).map(modelById).map(m => m?.grantsKeyword).filter(Boolean))];
+  if (u) abilities.push(...keywords);
+  if (abilities.length) info.append(el("div", { className: "mrow-traits", textContent: abilities.join(", ") }));
+  top.append(pic, info);
+  card.append(top);
+
+  // remove the unit (or, for a unit commander, the commander) - a big round button in the corner
+  if (u) card.append(el("button", { className: "mrow-x", textContent: "\u00D7",
+    title: isCmdUnit ? "Remove the commander" : "Remove the unit (keeps its attachments)",
+    "aria-label": isCmdUnit ? "Remove the commander" : `Remove ${u.name} (keeps its attachments)`,
+    onclick: isCmdUnit ? clearCommander : () => removeUnit(i) }));
+
+  const pills = el("div", { className: "mrow-pills" });
+  const commander = commanderOf(list);
+  if (commander && attachedCommander(list, i)) pills.append(attachPill(fieldCommander(list) ?? commander, 0, clearCommander, true));
+  const rowCosts = attachmentCosts(entry, list);
+  entry.attachments.forEach((id, j) => pills.append(attachPill(data.unitsById.get(id), rowCosts[j] ? rowCosts[j].cost : modelPoints(data.unitsById.get(id), list), () => removeAttachment(i, j), false)));
+  if (!u || canTakeAttachments(u)) {
+    const canAdd = attachmentOptions(i).length > 0;
+    const add = el("button", { className: "pill-add", textContent: "+ Attachment", disabled: !canAdd, onclick: canAdd ? () => openMenu({ kind: "attachment", index: i }) : null });
+    pills.append(add);
+  }
+  if (pills.children.length) card.append(pills);
+
+  // each unit has its own View cards button, and the row can still be moved up or down
+  const cards = rowCards(i);
+  const acts = el("div", { className: "mrow-actions" },
+    el("button", { className: "mrow-cards", textContent: "View cards", disabled: !cards.length, onclick: () => openCards(rowCards(i)) }));
+  if (list.commanderUnit !== i) {
+    const first = i === 0 || (list.commanderUnit === 0 && i === 1);
+    const last = i === list.entries.length - 1;
+    acts.append(
+      el("button", { className: "mrow-move", textContent: "\u25B2", title: "Move up", "aria-label": "Move this row up", disabled: first, onclick: () => moveRow(i, i - 1) }),
+      el("button", { className: "mrow-move", textContent: "\u25BC", title: "Move down", "aria-label": "Move this row down", disabled: last, onclick: () => moveRow(i, i + 2) }));
+  }
+  card.append(acts);
+  return card;
+}
+
 function renderSlots() {
   const box = el("section", { className: "slots" }, el("div", { className: "slots-head" },
     el("h2", { textContent: "Your list" }),
@@ -1313,7 +1427,17 @@ function renderSlots() {
     return box;
   }
 
-  box.append(el("h3", { textContent: "Combat units" }));
+  // phones: points and activations at a glance
+  const used = totalPoints(list), left = list.gameSize - used, acts = activations(list);
+  box.append(el("div", { className: "m-points" },
+    el("div", { className: "m-points-line" },
+      el("span", {}, el("strong", { textContent: String(used) }), ` / ${list.gameSize} pts`),
+      el("span", { className: left < 0 ? "m-left over" : "m-left", textContent: left < 0 ? `${-left} over` : `${left} left` }),
+      el("span", { className: "m-acts", textContent: `${acts} ${acts === 1 ? "activation" : "activations"}` })),
+    el("div", { className: "m-bar" }, el("div", { className: left < 0 ? "m-bar-fill over" : "m-bar-fill", style: `width:${Math.min(100, Math.round(100 * used / list.gameSize))}%` }))));
+
+  box.append(el("div", { className: "combat-head" }, el("h3", { textContent: "Combat units" }),
+    el("button", { className: "m-add-unit", textContent: "+ Add unit", onclick: () => openMenu({ kind: "unit", index: list.entries.length }) })));
   list.entries.forEach((entry, i) => {
     // big box: the unit (click to swap it) or a "+" while the row has no unit
     let big;
@@ -1353,7 +1477,7 @@ function renderSlots() {
       attachCol.append(slotBox("small", addTile(canAdd ? () => openMenu({ kind: "attachment", index: i }) : null)));
     }
 
-    const row = el("div", { className: "slot-row" });
+    const row = el("div", { className: "slot-row desk-row" });
     // every row except the commander's can be dragged by its handle to a new place in the list
     if (list.commanderUnit !== i) {
       const handle = el("div", { className: "drag-handle", draggable: true, title: "Drag to change the order", textContent: "⋮⋮" });
@@ -1389,12 +1513,12 @@ function renderSlots() {
       moveRow(from, dropBefore(row, e) ? i : i + 1);
     };
     row.append(big, attachCol, renderUnitInfo(entry, i));
-    box.append(row);
+    box.append(row, mobileRow(entry, i));
   });
 
   // one empty row at the bottom: pick a unit for it, or start it with an attachment
   const next = list.entries.length;
-  box.append(el("div", { className: "slot-row" },
+  box.append(el("div", { className: "slot-row desk-row" },
     el("div", { className: "reorder" }, el("div", { className: "drag-handle locked" })),   // keeps the empty row lined up with the rows above
     slotBox("big", addTile(() => openMenu({ kind: "unit", index: next }), "big")),
     el("div", { className: "attach-col" },
@@ -1698,7 +1822,7 @@ function renderGallery() {
 }
 
 function render() {
-  const parts = [...renderNav("build"), ...renderHeader(), renderSetup(), renderSlots(), renderSummary(), renderMenu(), renderGallery(), renderDialog(), renderPrintSheet()].filter(Boolean);
+  const parts = [...renderNav("build"), ...renderHeader(), renderSetup(), renderSlots(), renderSummary(), renderMenu(), renderGallery(), renderFactionSheet(), renderDialog(), renderPrintSheet()].filter(Boolean);
   notice = null;   // a notice is shown once, then cleared
   toolMsg = null;
   saveCurrent();
@@ -1720,7 +1844,8 @@ async function start() {
         if (e.key === "Escape") closeGallery();
         else if (e.key === "ArrowRight") galleryStep(1);
         else if (e.key === "ArrowLeft") galleryStep(-1);
-      } else if (e.key === "Escape" && menu) closeMenu();
+      } else if (e.key === "Escape" && factionSheet) { factionSheet = false; render(); }
+      else if (e.key === "Escape" && menu) closeMenu();
     });
     render();
     window.savedSync?.start();   // keeps saved lists on the signed-in account, if the page loaded the cloud scripts

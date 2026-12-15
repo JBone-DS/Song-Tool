@@ -553,3 +553,80 @@ tr.mine > td { background: rgba(230, 195, 74, 0.12); }
   .slot.small .remove { width: 30px; height: 30px; font-size: 1.3rem; top: 3px; right: 3px; }
   .sizes, .commander-line { margin: 14px 0; }
 }
+
+/* ---- the builder on phones: compact unit cards (layout "A") ---- */
+.m-faction-btn, .m-points, .m-add-unit, .mrow { display: none; }
+.combat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-overlay { align-items: flex-end; }
+.sheet { background: var(--card); color: var(--fg); border-top: 2px solid var(--edge); border-radius: 20px 20px 0 0; width: min(560px, 100vw); box-sizing: border-box; padding: 8px 16px calc(20px + env(safe-area-inset-bottom, 0px)); max-height: 92vh; overflow: auto; }
+.sheet-handle { width: 40px; height: 4px; border-radius: 2px; background: var(--edge); margin: 0 auto 6px; }
+.sheet-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.sheet-grid .tile { width: 100%; border-radius: 14px; }
+.sheet-grid .tile-name { font-size: 0.66rem; padding: 3px 1px; }
+.sheet-done { min-height: 44px; padding: 0 18px; }
+
+@media (max-width: 640px) {
+  .desk-row, .setup .faction-row { display: none; }
+  .brand-tag { display: none; }   /* the wordmark is enough on a phone */
+  .setup { background: var(--card); border: 2px solid var(--edge); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .m-faction-btn { display: flex; align-items: center; gap: 10px; min-height: 56px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; border: 2px solid var(--edge); background: var(--bg); color: var(--fg); text-align: left; cursor: pointer; }
+  .m-faction-btn img { width: 36px; height: 36px; object-fit: contain; flex: none; }
+  .m-faction-none { width: 36px; height: 36px; border-radius: 50%; border: 2px dashed var(--edge); flex: none; }
+  .m-faction-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .m-faction-name { font-family: 'Marcellus SC', Georgia, serif; font-size: 1.15rem; line-height: 1.1; }
+  .m-faction-sub { font-size: 0.8rem; color: var(--sub); }
+  .m-chevron { color: var(--sub); font-size: 1.1rem; }
+  .sizes { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.9rem; color: var(--sub); text-align: left; }
+  .sizes .size { flex: 1; margin: 0; min-height: 44px; padding: 0; font-size: 1.05rem; outline: 0; }
+  .sizes .size.selected { border: 3px solid var(--accent); font-weight: 600; }
+  .commander-line { margin: 0; font-size: 0; }
+  .commander-btn { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; min-height: 56px; padding: 6px 12px; font-size: 0.95rem; line-height: 1.2; text-align: left; background: var(--bg); }
+  .commander-btn::before { content: "C"; flex: none; width: 26px; height: 26px; border-radius: 50%; background: #F5D327; color: #14181C; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; }
+  .commander-btn::after { content: "\25BE"; margin-left: auto; color: var(--sub); }
+
+  .m-points { display: block; margin: 4px 0 6px; }
+  .m-points-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .m-points-line strong { font-size: 1.4rem; }
+  .m-left { color: var(--accent); font-size: 0.9rem; }
+  .m-left.over { color: #F29AA3; font-weight: 600; }
+  .m-acts { margin-left: auto; color: var(--sub); font-size: 0.9rem; }
+  .m-bar { height: 6px; border-radius: 3px; background: var(--edge); overflow: hidden; margin-top: 6px; }
+  .m-bar-fill { height: 100%; background: var(--accent); }
+  .m-bar-fill.over { background: #F29AA3; }
+  .m-add-unit { display: block; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--edge); background: var(--card); color: var(--fg); font: inherit; cursor: pointer; }
+  .combat-head h3 { margin: 12px 0 8px; }
+
+  .mrow { display: block; position: relative; background: var(--card); border: 2px solid var(--edge); border-radius: 14px; padding: 10px; margin: 10px 0; }
+  .mrow-top { display: flex; gap: 12px; }
+  .mrow .mpic { width: 76px; height: 76px; flex: none; aspect-ratio: auto; border-radius: 10px; border-width: 2px; overflow: visible; }
+  .mrow .mpic img { border-radius: 8px; }
+  .mrow .mpic .tile-points { top: -6px; left: -6px; }
+  .mrow .mpic.empty { font-size: 2rem; border-style: dashed; overflow: hidden; }
+  .mrow-info { flex: 1; min-width: 0; padding-right: 40px; }
+  .mrow-name { font-family: 'Marcellus SC', Georgia, serif; font-size: 1.05rem; line-height: 1.15; }
+  .mrow-meta { font-size: 0.85rem; color: var(--sub); margin-top: 2px; }
+  .mrow-meta .cap { text-transform: capitalize; }
+  .mrow-traits { font-size: 0.82rem; font-style: italic; color: var(--sub); margin-top: 3px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .mrow-x { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--edge); background: var(--bg); color: var(--fg); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+  .mrow-x::after { content: ""; position: absolute; inset: -6px; }
+  .mrow-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .pill { display: flex; align-items: center; gap: 6px; height: 44px; box-sizing: border-box; padding: 0 5px; border-radius: 22px; background: var(--bg); border: 2px solid var(--edge); max-width: 100%; }
+  .pill.commander { border-color: #F5D327; }
+  .pill-face { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; flex: none; }
+  .pill-name { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .pill-cost { font-size: 0.85rem; font-weight: 700; color: var(--accent); }
+  .pill.commander .pill-cost { color: #F5D327; }
+  .pill-x { position: relative; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0; background: var(--card); color: var(--fg); font-size: 1.35rem; line-height: 1; cursor: pointer; flex: none; }
+  .pill-x::after { content: ""; position: absolute; inset: -4px; }
+  .pill-add { height: 44px; padding: 0 14px; border-radius: 22px; border: 2px dashed var(--edge); background: transparent; color: var(--sub); font: inherit; font-size: 0.9rem; cursor: pointer; }
+  .pill-add:disabled { opacity: 0.4; cursor: default; }
+  .mrow-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .mrow-actions button { height: 44px; border-radius: 10px; border: 2px solid var(--edge); background: var(--bg); color: var(--fg); font: inherit; font-size: 0.9rem; cursor: pointer; }
+  .mrow-cards { flex: 1; }
+  .mrow-move { width: 52px; }
+  .mrow-actions button:disabled { opacity: 0.4; cursor: default; }
+
+  /* the non-combat tiles and the tactics deck keep their View cards buttons; bigger remove buttons for fingers */
+  .section-head button, .deck-head button, .slots-head button { min-height: 44px; padding: 0 14px; }
+  .tile-row .remove { width: 34px; height: 34px; }
+}
